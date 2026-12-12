@@ -1,0 +1,33 @@
+{
+  "tech": "freepdk45",
+  "arch": "lenet32_224",
+  "mode": "both",
+  "probe_baseline_kmeans": {
+    "ridge_tr": 0.9970666666666667,
+    "ridge_te": 0.9715,
+    "proto40_te": 0.9614
+  },
+  "probe_after_idea1": {
+    "ridge_tr": 0.9989333333333333,
+    "ridge_te": 0.9735,
+    "proto40_te": 0.9652
+  },
+  "probe_after_idea2": {
+    "ridge_tr": 0.9986666666666667,
+    "ridge_te": 0.9763,
+    "proto40_te": 0.9684
+  },
+  "final_cmos_10k_10pvt": {
+    "mean_acc": 96.33099991083147,
+    "worst_acc": 95.41999995708466,
+    "p05_acc": 95.75299982726574,
+    "best_acc": 96.6499999165535,
+    "ce": 0.1446208713017404,
+    "std_ce": 0.027779276708133092,
+    "conv": 100.0,
+    "energy_pJ": 1430834.7465599999,
+    "power_mW": 15733.04184,
+    "delay_ns": 94.71145025253296,
+    "fs_m20_09v": 0.7160000205039978
+  }
+}

@@ -1,0 +1,46 @@
+{
+  "ASAP7_ONLY": {
+    "cv_unweighted": 97.78999999999999,
+    "cv_weighted": 97.88,
+    "consensus_weighted": 98.0,
+    "oracle_weighted": 98.05,
+    "oracle_router": 99.25,
+    "oracle_weights": {
+      "w9_asap7_k5_s101": 1.0,
+      "w9_asap7_k3_s404": 0.5,
+      "w9_asap7_k7_s303": 0.0,
+      "w9_asap7_k5_aff_s202": 0.5,
+      "w8_asap7_lenet32_224_trunk": 1.0,
+      "w7_asap7_lenet32_224_v3_trunk": 0.0,
+      "w7_asap7_lenet24_160_trunk": 0.0,
+      "rp_asap7_lenet24_128_trunk": 0.0,
+      "rp_asap7_lenet16_96_trunk": 0.0
+    }
+  },
+  "ALL_3PDK_POOL": {
+    "cv_unweighted": 0.0,
+    "cv_weighted": 97.98,
+    "consensus_weighted": 98.13,
+    "oracle_weighted": 98.15,
+    "oracle_router": 99.49,
+    "oracle_weights": {
+      "w9_asap7_k5_s101": 1.0,
+      "w9_asap7_k3_s404": 0.6666666865348816,
+      "w9_asap7_k7_s303": 0.3333333432674408,
+      "w9_asap7_k5_aff_s202": 0.0,
+      "w8_asap7_lenet32_224_trunk": 0.6666666865348816,
+      "w7_asap7_lenet32_224_v3_trunk": 0.1666666716337204,
+      "w7_asap7_lenet24_160_trunk": 0.0,
+      "rp_asap7_lenet24_128_trunk": 0.0,
+      "rp_asap7_lenet16_96_trunk": 0.0,
+      "w8_freepdk45_lenet32_224_trunk": 0.6666666865348816,
+      "w7_freepdk45_lenet24_160_trunk": 0.6666666865348816,
+      "rp_freepdk45_lenet16_96_trunk": 0.0,
+      "w7_sky130_lenet24_160_trunk": 0.1666666716337204,
+      "w8_sky130_lenet32_224_trunk": 0.0,
+      "rp_sky130_lenet24_128_trunk": 0.0,
+      "sky130_convpool64_trunk": 0.0,
+      "sky130_idea1_nostageA": 0.0
+    }
+  }
+}

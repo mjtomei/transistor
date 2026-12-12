@@ -1,0 +1,174 @@
+{
+  "trunks": [
+    {
+      "name": "w9_k5_s101",
+      "path": "results/runpod_wave9/w9_asap7_k5_s101.npz",
+      "is_boost": false,
+      "phys_T": 1397500,
+      "tt_acc": 97.64,
+      "energy_nJ": 425.235616,
+      "delay_ns": 41.070289611816406,
+      "conv": 100.0
+    },
+    {
+      "name": "w9_k3_s404",
+      "path": "results/runpod_wave9/w9_asap7_k3_s404.npz",
+      "is_boost": false,
+      "phys_T": 1333340,
+      "tt_acc": 97.56,
+      "energy_nJ": 111.620552,
+      "delay_ns": 16.10669708251953,
+      "conv": 100.0
+    },
+    {
+      "name": "w9_k5_aff_s202",
+      "path": "results/runpod_wave9/w9_asap7_k5_aff_s202.npz",
+      "is_boost": false,
+      "phys_T": 1400380,
+      "tt_acc": 97.41,
+      "energy_nJ": 324.248192,
+      "delay_ns": 33.68762969970703,
+      "conv": 100.0
+    },
+    {
+      "name": "w9_k7_s303",
+      "path": "results/runpod_wave9/w9_asap7_k7_s303.npz",
+      "is_boost": false,
+      "phys_T": 1813672,
+      "tt_acc": 97.39999999999999,
+      "energy_nJ": 572.010944,
+      "delay_ns": 38.2219123840332,
+      "conv": 100.0
+    },
+    {
+      "name": "w8_asap7_k5",
+      "path": "results/runpod_wave7/w8_asap7_lenet32_224_trunk.npz",
+      "is_boost": false,
+      "phys_T": 1406644,
+      "tt_acc": 97.39999999999999,
+      "energy_nJ": 406.808608,
+      "delay_ns": 40.833953857421875,
+      "conv": 100.0
+    },
+    {
+      "name": "w10_boost1_k5",
+      "path": "results/runpod_wave10/w10_asap7_boost1_k5.npz",
+      "is_boost": true,
+      "phys_T": 1402496,
+      "tt_acc": 98.3,
+      "energy_nJ": 244.06944,
+      "delay_ns": 22.642257690429688,
+      "conv": 100.0
+    },
+    {
+      "name": "w10_boost1_k3",
+      "path": "results/runpod_wave10/w10_asap7_boost1_k3.npz",
+      "is_boost": true,
+      "phys_T": 1330919,
+      "tt_acc": 97.91,
+      "energy_nJ": 135.957408,
+      "delay_ns": 18.221193313598633,
+      "conv": 100.0
+    }
+  ],
+  "base_tt_acc": 97.99,
+  "best_by_k": {
+    "1": {
+      "acc": 98.3,
+      "members": [
+        "w10_boost1_k5"
+      ],
+      "energy_nJ": 244.06944,
+      "delay_ns": 22.642257690429688,
+      "phys_T": 1402496
+    },
+    "2": {
+      "acc": 98.45,
+      "members": [
+        "w10_boost1_k5",
+        "w10_boost1_k3"
+      ],
+      "energy_nJ": 380.026848,
+      "delay_ns": 22.642257690429688,
+      "phys_T": 2733415
+    },
+    "3": {
+      "acc": 98.53,
+      "members": [
+        "w9_k5_aff_s202",
+        "w10_boost1_k5",
+        "w10_boost1_k3"
+      ],
+      "energy_nJ": 704.27504,
+      "delay_ns": 33.68762969970703,
+      "phys_T": 4133795
+    },
+    "4": {
+      "acc": 98.41,
+      "members": [
+        "w9_k3_s404",
+        "w8_asap7_k5",
+        "w10_boost1_k5",
+        "w10_boost1_k3"
+      ],
+      "energy_nJ": 898.456008,
+      "delay_ns": 40.833953857421875,
+      "phys_T": 5473399
+    },
+    "5": {
+      "acc": 98.38,
+      "members": [
+        "w9_k5_s101",
+        "w9_k3_s404",
+        "w9_k5_aff_s202",
+        "w10_boost1_k5",
+        "w10_boost1_k3"
+      ],
+      "energy_nJ": 1241.131208,
+      "delay_ns": 41.070289611816406,
+      "phys_T": 6864635
+    },
+    "6": {
+      "acc": 98.36,
+      "members": [
+        "w9_k5_s101",
+        "w9_k3_s404",
+        "w9_k7_s303",
+        "w8_asap7_k5",
+        "w10_boost1_k5",
+        "w10_boost1_k3"
+      ],
+      "energy_nJ": 1895.702568,
+      "delay_ns": 41.070289611816406,
+      "phys_T": 8684571
+    },
+    "7": {
+      "acc": 98.34,
+      "members": [
+        "w9_k5_s101",
+        "w9_k3_s404",
+        "w9_k5_aff_s202",
+        "w9_k7_s303",
+        "w8_asap7_k5",
+        "w10_boost1_k5",
+        "w10_boost1_k3"
+      ],
+      "energy_nJ": 2219.95076,
+      "delay_ns": 41.070289611816406,
+      "phys_T": 10084951
+    }
+  },
+  "cv_weighted_kcl": 98.42,
+  "consensus_weighted_kcl": 98.57000000000001,
+  "oracle_weighted_kcl": 98.61999999999999,
+  "oracle_router": 99.6,
+  "consensus_weights": {
+    "w9_k5_s101": 0.17407407407407408,
+    "w9_k3_s404": 0.16666666666666663,
+    "w9_k5_aff_s202": 0.14444444444444446,
+    "w9_k7_s303": 0.11851851851851851,
+    "w8_asap7_k5": 0.15555555555555553,
+    "w10_boost1_k5": 1.0,
+    "w10_boost1_k3": 0.9555555555555556
+  }
+}

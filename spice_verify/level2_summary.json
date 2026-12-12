@@ -1,0 +1,94 @@
+{
+  "ckpt": "/home/matt/transistor/results/from_rtx3080/sky130_dense784_child_sp05_ule.npz",
+  "vdd": 1.8,
+  "n_imgs": 20,
+  "flavors": {
+    "lvt": {
+      "n_mos": 2372,
+      "pred_agreement_pct": 90.0,
+      "acc_ekv_pct": 85.0,
+      "acc_bsim4_pct": 85.0,
+      "voltage_corr_r": 0.9956517849304275,
+      "voltage_rmse_mV": 41.0918446558955,
+      "mean_power_mW": {
+        "ekv": 75.53675468778322,
+        "bsim4": 75.097043892
+      },
+      "mean_delay_ns": {
+        "ekv": 2.388164222716022,
+        "bsim4": 0.45695128499999493
+      },
+      "mean_energy_pJ": {
+        "ekv": 171.4138946640794,
+        "bsim4": 31.251912417720575
+      }
+    },
+    "rvt": {
+      "n_mos": 2372,
+      "pred_agreement_pct": 90.0,
+      "acc_ekv_pct": 85.0,
+      "acc_bsim4_pct": 85.0,
+      "voltage_corr_r": 0.9351830920588541,
+      "voltage_rmse_mV": 172.4712879065151,
+      "mean_power_mW": {
+        "ekv": 75.53675468778322,
+        "bsim4": 32.582396684699994
+      },
+      "mean_delay_ns": {
+        "ekv": 2.388164222716022,
+        "bsim4": 0.7411378950000127
+      },
+      "mean_energy_pJ": {
+        "ekv": 171.4138946640794,
+        "bsim4": 23.245932623929384
+      }
+    }
+  },
+  "pvt_lvt": {
+    "tt_27C": {
+      "acc_pct": 70.0,
+      "agree_pct": 90.0,
+      "power_mW": 76.82441923799999,
+      "t95_ns": 0.3431006599999925,
+      "energy_pJ": 26.392370471267395
+    },
+    "ff_-40C": {
+      "acc_pct": 70.0,
+      "agree_pct": 90.0,
+      "power_mW": 96.14059911000001,
+      "t95_ns": 0.29687621999999436,
+      "energy_pJ": 33.72324946492924
+    },
+    "ss_125C": {
+      "acc_pct": 80.0,
+      "agree_pct": 100.0,
+      "power_mW": 60.830165267999995,
+      "t95_ns": 0.4470247400000019,
+      "energy_pJ": 23.916473718202063
+    },
+    "fs_27C": {
+      "acc_pct": 70.0,
+      "agree_pct": 90.0,
+      "power_mW": 90.00095389200001,
+      "t95_ns": 0.45814271000000134,
+      "energy_pJ": 33.5021986364135
+    },
+    "sf_27C": {
+      "acc_pct": 80.0,
+      "agree_pct": 100.0,
+      "power_mW": 64.64160178200001,
+      "t95_ns": 0.3107837100000005,
+      "energy_pJ": 22.820102981398946
+    }
+  },
+  "wta_header": {
+    "cmp_v_start_V": 1.79999839,
+    "cmp_v_end_V": 7.25760969e-06,
+    "cmp_delay_ns": 0.6099999999999999,
+    "cmp_energy_pJ": 0.12965068557840126,
+    "hdr_vdd_ss_V": 1.63788306,
+    "hdr_ir_drop_mV": 162.11694,
+    "hdr_turnon_ns": 0.4700000000000002,
+    "hdr_turnon_energy_pJ": 28.090467729546457
+  }
+}

@@ -1,0 +1,93 @@
+{
+  "ckpt": "/home/matt/transistor/results/from_rtx3080/asap7_dense784_child_sp05_ule.npz",
+  "vdd": 0.7,
+  "n_imgs": 20,
+  "flavors": {
+    "rvt": {
+      "n_mos": 2372,
+      "total_fins": 42167,
+      "pred_agreement_pct": 90.0,
+      "acc_ekv_pct": 75.0,
+      "acc_bsimcmg_pct": 85.0,
+      "voltage_corr_r": 0.9764946956379317,
+      "voltage_rmse_mV": 40.11372451763653,
+      "mean_power_mW": {
+        "ekv": 10.031921350823968,
+        "bsimcmg": 2.1042427623
+      },
+      "mean_delay_ns": {
+        "ekv": 0.09793487592694473,
+        "bsimcmg": 0.07570700249999959
+      },
+      "mean_energy_pJ": {
+        "ekv": 0.7099242958066488,
+        "bsimcmg": 0.11275808730626105
+      }
+    },
+    "lvt": {
+      "n_mos": 2372,
+      "total_fins": 42167,
+      "pred_agreement_pct": 90.0,
+      "acc_ekv_pct": 75.0,
+      "acc_bsimcmg_pct": 85.0,
+      "voltage_corr_r": 0.9706680286876033,
+      "voltage_rmse_mV": 44.709950544873976,
+      "mean_power_mW": {
+        "ekv": 10.031921350823968,
+        "bsimcmg": 2.8220002534499997
+      },
+      "mean_delay_ns": {
+        "ekv": 0.09793487592694473,
+        "bsimcmg": 0.07094851749999984
+      },
+      "mean_energy_pJ": {
+        "ekv": 0.7099242958066488,
+        "bsimcmg": 0.13844812930665898
+      }
+    },
+    "slvt": {
+      "n_mos": 2372,
+      "total_fins": 42167,
+      "pred_agreement_pct": 85.0,
+      "acc_ekv_pct": 75.0,
+      "acc_bsimcmg_pct": 80.0,
+      "voltage_corr_r": 0.9497311163749474,
+      "voltage_rmse_mV": 58.137407432129294,
+      "mean_power_mW": {
+        "ekv": 10.031921350823968,
+        "bsimcmg": 3.5917688908499996
+      },
+      "mean_delay_ns": {
+        "ekv": 0.09793487592694473,
+        "bsimcmg": 0.06014733250000002
+      },
+      "mean_energy_pJ": {
+        "ekv": 0.7099242958066488,
+        "bsimcmg": 0.17505571979790746
+      }
+    }
+  },
+  "pvt_rvt": {
+    "tt_27C": {
+      "acc_pct": 85.0,
+      "agree_pct": 90.0,
+      "power_mW": 2.1042427623,
+      "t95_ns": 0.07570700249999959,
+      "energy_pJ": 0.11275808730626105
+    },
+    "ff_-40C": {
+      "acc_pct": 85.0,
+      "agree_pct": 90.0,
+      "power_mW": 3.1806537465499995,
+      "t95_ns": 0.06377919249999983,
+      "energy_pJ": 0.1357624203779693
+    },
+    "ss_125C": {
+      "acc_pct": 80.0,
+      "agree_pct": 95.0,
+      "power_mW": 1.4583750931050001,
+      "t95_ns": 0.10010365499999993,
+      "energy_pJ": 0.10530715465209038
+    }
+  }
+}

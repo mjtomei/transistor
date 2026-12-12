@@ -1,0 +1,54 @@
+{
+  "cell_name": "sky130_mlp32_rcchip",
+  "layer1_only": false,
+  "dims": [
+    784,
+    32,
+    10
+  ],
+  "vdd": 1.65,
+  "n_physical_mosfets": 5028,
+  "n_unique_pcells": 30,
+  "n_ports": 593,
+  "blocks": {
+    "layer_0": {
+      "n_sig_cols": 145,
+      "n_inv_rows": 4,
+      "n_chan_tracks": 494,
+      "x_right_um": 2457.4,
+      "y_bot_um": 0.0,
+      "y_top_um": 1324.5800000000054
+    },
+    "layer_1": {
+      "n_sig_cols": 24,
+      "n_inv_rows": 2,
+      "n_chan_tracks": 33,
+      "x_right_um": 445.8,
+      "y_bot_um": 1360.4200000000055,
+      "y_top_um": 1689.18000000001
+    }
+  },
+  "col_w_um": 15.6,
+  "n_m5_trunks": 13,
+  "m5_trunk_w_um": 4.0,
+  "m5_bus_w_um": 40.0,
+  "elapsed_s": 592.8,
+  "bbox_um": "0.6 -42 2487.06 1731.18",
+  "magic_drc_total": 0,
+  "netgen_lvs_match": true,
+  "cc_pex_audit": {
+    "exists": true,
+    "n_x": 5028,
+    "n_r": 0,
+    "n_c": 310482
+  },
+  "rc_pex_audit": {
+    "exists": true,
+    "n_x": 5028,
+    "n_r": 35289,
+    "n_c": 327914
+  },
+  "width_um": 2486.46,
+  "height_um": 1773.18,
+  "area_mm2": 4.4089
+}

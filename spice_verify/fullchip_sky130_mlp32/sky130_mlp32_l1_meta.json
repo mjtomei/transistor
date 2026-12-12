@@ -1,0 +1,18 @@
+{
+  "cell_name": "sky130_mlp32_l1",
+  "layer1_only": true,
+  "n_physical_mosfets": 374,
+  "n_unique_pcells": 137,
+  "n_ports": 44,
+  "blocks": {
+    "layer_1": {
+      "n_sig_cols": 26,
+      "n_inv_rows": 2,
+      "n_chan_tracks": 33,
+      "x_right_um": 336.6,
+      "y_bot_um": 0.0,
+      "y_top_um": 538.5599999999995
+    }
+  },
+  "n_m5_trunks": 2
+}

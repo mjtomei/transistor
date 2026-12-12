@@ -1,0 +1,13 @@
+{
+  "chip_w_um": 152.058,
+  "chip_h_um": 36.128,
+  "area_um2": 5493.551423999999,
+  "area_mm2": 0.005493551423999999,
+  "n_inverters": 191,
+  "n_classes": 10,
+  "n_fets": 1186,
+  "n_xb_nets_m4m5": 191,
+  "n_x_nets_m6m7": 184,
+  "n_primary_inputs": 502,
+  "ekv_active_wl_um2": 521.6339307415303
+}

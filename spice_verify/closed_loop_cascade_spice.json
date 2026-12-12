@@ -1,0 +1,24 @@
+{
+  "easy_digit": {
+    "idx": 2,
+    "true_label": 1,
+    "encoded_label": 1,
+    "dv_wta_mV": 106.45168161,
+    "m_ok_V": 0.699999843,
+    "vdd_s2_V": 0.00451913893,
+    "stage1_power_mW": 0.9960069349999999,
+    "stage2_power_mW": 3.558747688999999e-05,
+    "gating_suppression_ratio": 27987.568157153502,
+    "wta_power_uW": 82.4937946
+  },
+  "hard_digit": {
+    "idx": 31,
+    "true_label": 1,
+    "dv_wta_mV": -12.289404999999975,
+    "m_ok_V": 3.41102051e-07,
+    "vdd_s2_V": 0.695385443,
+    "stage2_wakeup_ns": 0.3849999999999998,
+    "stage2_power_mW": 1.0245359459999999,
+    "stage2_pred": 3
+  }
+}

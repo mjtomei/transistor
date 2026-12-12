@@ -1,0 +1,36 @@
+{
+  "cell_name": "asap7_mlp32_pdn4",
+  "layer1_only": false,
+  "dims": [
+    784,
+    32,
+    10
+  ],
+  "vdd": 0.7,
+  "n_physical_finfets": 5149,
+  "n_ports": 625,
+  "col_w_nm": 1296,
+  "n_pwr_alleys": 26,
+  "width_um": 268.96,
+  "height_um": 150.528,
+  "area_um2": 40486.01,
+  "area_mm2": 0.040486,
+  "blocks": {
+    "layer_0": {
+      "n_sig_cols": 152,
+      "n_inv_rows": 4,
+      "n_chan_tracks": 534,
+      "x_right_nm": 267264,
+      "y_bot_nm": 0,
+      "y_top_nm": 117288
+    },
+    "layer_1": {
+      "n_sig_cols": 21,
+      "n_inv_rows": 2,
+      "n_chan_tracks": 32,
+      "x_right_nm": 40512,
+      "y_bot_nm": 120096,
+      "y_top_nm": 145584
+    }
+  }
+}

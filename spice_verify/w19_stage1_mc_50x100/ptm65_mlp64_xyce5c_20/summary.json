@@ -1,0 +1,71 @@
+{
+  "model": "w19_ptm65_mlp64_ed05",
+  "pdk": "ptm65",
+  "H": 64,
+  "n_fets": 7482,
+  "simulator": "xyce",
+  "chunked": false,
+  "chunk_size": 64,
+  "n_imgs": 20,
+  "n_dies_run": 5,
+  "acc_mean": 95.0,
+  "acc_std": 0.0,
+  "acc_p50": 95.0,
+  "acc_min": 95.0,
+  "acc_max": 95.0,
+  "p_mw_mean": 103.53233841572498,
+  "p_mw_std": 72.85371868360465,
+  "n_unique_die_powers": 5,
+  "dies": [
+    {
+      "die_id": 0,
+      "corner": "tt",
+      "temp_c": 27.0,
+      "vdd": 1.15,
+      "acc_pct": 95.0,
+      "p_mw_mean": 83.36970863725,
+      "wall_s": 325.1727695770096,
+      "cached": false
+    },
+    {
+      "die_id": 1,
+      "corner": "ss",
+      "temp_c": 100.0,
+      "vdd": 1.035,
+      "acc_pct": 95.0,
+      "p_mw_mean": 23.844927065625,
+      "wall_s": 331.85279040801106,
+      "cached": false
+    },
+    {
+      "die_id": 2,
+      "corner": "ff",
+      "temp_c": -20.0,
+      "vdd": 1.265,
+      "acc_pct": 95.0,
+      "p_mw_mean": 232.10060622649993,
+      "wall_s": 318.5604208110017,
+      "cached": false
+    },
+    {
+      "die_id": 3,
+      "corner": "fs",
+      "temp_c": -20.0,
+      "vdd": 1.15,
+      "acc_pct": 95.0,
+      "p_mw_mean": 126.85305192625,
+      "wall_s": 345.41374696500134,
+      "cached": false
+    },
+    {
+      "die_id": 4,
+      "corner": "sf",
+      "temp_c": 100.0,
+      "vdd": 1.15,
+      "acc_pct": 95.0,
+      "p_mw_mean": 51.493398223,
+      "wall_s": 310.5032237659907,
+      "cached": false
+    }
+  ]
+}

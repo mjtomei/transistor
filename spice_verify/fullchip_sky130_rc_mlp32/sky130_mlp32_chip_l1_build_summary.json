@@ -1,0 +1,46 @@
+{
+  "cell_name": "sky130_mlp32_chip_l1",
+  "layer1_only": true,
+  "dims": [
+    784,
+    32,
+    10
+  ],
+  "vdd": 1.65,
+  "n_physical_mosfets": 315,
+  "n_unique_pcells": 16,
+  "n_ports": 44,
+  "blocks": {
+    "layer_1": {
+      "n_sig_cols": 24,
+      "n_inv_rows": 2,
+      "n_chan_tracks": 33,
+      "x_right_um": 356.36,
+      "y_bot_um": 0.0,
+      "y_top_um": 328.75999999999965
+    }
+  },
+  "col_w_um": 12.16,
+  "n_m5_trunks": 3,
+  "m5_trunk_w_um": 4.0,
+  "m5_bus_w_um": 40.0,
+  "elapsed_s": 10.3,
+  "bbox_um": "0.6 -42 356.76 370.76",
+  "magic_drc_total": 0,
+  "netgen_lvs_match": true,
+  "cc_pex_audit": {
+    "exists": true,
+    "n_x": 315,
+    "n_r": 0,
+    "n_c": 1801
+  },
+  "rc_pex_audit": {
+    "exists": true,
+    "n_x": 315,
+    "n_r": 1241,
+    "n_c": 2241
+  },
+  "width_um": 356.16,
+  "height_um": 412.76,
+  "area_mm2": 0.147
+}

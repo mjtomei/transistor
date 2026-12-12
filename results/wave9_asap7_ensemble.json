@@ -1,0 +1,260 @@
+{
+  "phase1_tt": [
+    {
+      "label": "W9-2T (k5 + k3 ultra-fast)",
+      "tt": 97.92999999999999,
+      "physT": 2730840,
+      "e_nJ": 536.8561679999999,
+      "d_par_ns": 41.070289611816406
+    },
+    {
+      "label": "W9-3T (k5 + k3 + k7 multi-scale)",
+      "tt": 97.82,
+      "physT": 4544512,
+      "e_nJ": 1108.867112,
+      "d_par_ns": 41.070289611816406
+    },
+    {
+      "label": "W9-4T ALL (k5+k3+k7+k5_aff)",
+      "tt": 97.92999999999999,
+      "physT": 5944892,
+      "e_nJ": 1433.115304,
+      "d_par_ns": 41.070289611816406
+    },
+    {
+      "label": "ALL-ASAP7 TOP-2 SUM",
+      "tt": 97.92999999999999,
+      "physT": 2730840,
+      "e_nJ": 536.8561679999999,
+      "d_par_ns": 41.070289611816406
+    },
+    {
+      "label": "ALL-ASAP7 TOP-3 SUM",
+      "tt": 97.97,
+      "physT": 4131220,
+      "e_nJ": 861.10436,
+      "d_par_ns": 41.070289611816406
+    },
+    {
+      "label": "ALL-ASAP7 TOP-4 SUM",
+      "tt": 97.92999999999999,
+      "physT": 5944892,
+      "e_nJ": 1433.115304,
+      "d_par_ns": 41.070289611816406
+    },
+    {
+      "label": "ALL-ASAP7 TOP-5 SUM",
+      "tt": 97.99,
+      "physT": 7351536,
+      "e_nJ": 1839.923912,
+      "d_par_ns": 41.070289611816406
+    },
+    {
+      "label": "ALL-ASAP7 TOP-6 SUM",
+      "tt": 97.98,
+      "physT": 8741364,
+      "e_nJ": 2048.8938,
+      "d_par_ns": 41.070289611816406
+    },
+    {
+      "label": "ALL-ASAP7 TOP-7 SUM",
+      "tt": 97.95,
+      "physT": 9633240,
+      "e_nJ": 2133.812664,
+      "d_par_ns": 41.070289611816406
+    },
+    {
+      "label": "ALL-ASAP7 TOP-8 SUM",
+      "tt": 97.96000000000001,
+      "physT": 10646356,
+      "e_nJ": 2269.192216,
+      "d_par_ns": 41.070289611816406
+    }
+  ],
+  "phase2_pvt10_c45": [
+    {
+      "label": "W9-2T (k5 + k3 ultra-fast)",
+      "trunks": [
+        "w9_asap7_k5_s101",
+        "w9_asap7_k3_s404"
+      ],
+      "pvt10_mean": 97.714,
+      "pvt10_std": 0.24577225229875072,
+      "pvt10_worst": 97.02,
+      "pvt10_best": 97.91,
+      "c45_worst": 89.7,
+      "c45_worst_corner": "SF@-20C@0.90Vdd",
+      "physT": 2730840,
+      "e_nJ": 550.4557696,
+      "d_par_ns": 48.84746341705322
+    },
+    {
+      "label": "W9-3T (k5 + k3 + k7 multi-scale)",
+      "trunks": [
+        "w9_asap7_k5_s101",
+        "w9_asap7_k3_s404",
+        "w9_asap7_k7_s303"
+      ],
+      "pvt10_mean": 97.762,
+      "pvt10_std": 0.15574337867145163,
+      "pvt10_worst": 97.35000000000001,
+      "pvt10_best": 97.91,
+      "c45_worst": 92.10000000000001,
+      "c45_worst_corner": "SF@-20C@0.90Vdd",
+      "physT": 4544512,
+      "e_nJ": 1156.8166528,
+      "d_par_ns": 48.84746341705322
+    },
+    {
+      "label": "W9-4T ALL (k5+k3+k7+k5_aff)",
+      "trunks": [
+        "w9_asap7_k5_s101",
+        "w9_asap7_k3_s404",
+        "w9_asap7_k7_s303",
+        "w9_asap7_k5_aff_s202"
+      ],
+      "pvt10_mean": 97.776,
+      "pvt10_std": 0.14200000000000065,
+      "pvt10_worst": 97.41,
+      "pvt10_best": 97.92999999999999,
+      "c45_worst": 92.30000000000001,
+      "c45_worst_corner": "SF@-20C@0.90Vdd",
+      "physT": 5944892,
+      "e_nJ": 1466.6427968,
+      "d_par_ns": 48.84746341705322
+    },
+    {
+      "label": "ALL-ASAP7 TOP-2 SUM",
+      "trunks": [
+        "w9_asap7_k5_s101",
+        "w9_asap7_k7_s303"
+      ],
+      "pvt10_mean": 97.60900000000001,
+      "pvt10_std": 0.13464397498588543,
+      "pvt10_worst": 97.26,
+      "pvt10_best": 97.72,
+      "c45_worst": 93.2,
+      "c45_worst_corner": "SF@-20C@0.90Vdd",
+      "physT": 3211172,
+      "e_nJ": 1046.8473088,
+      "d_par_ns": 48.84746341705322
+    },
+    {
+      "label": "ALL-ASAP7 TOP-3 SUM",
+      "trunks": [
+        "w9_asap7_k5_s101",
+        "w9_asap7_k7_s303",
+        "w9_asap7_k3_s404"
+      ],
+      "pvt10_mean": 97.762,
+      "pvt10_std": 0.15574337867145163,
+      "pvt10_worst": 97.35000000000001,
+      "pvt10_best": 97.91,
+      "c45_worst": 92.10000000000001,
+      "c45_worst_corner": "SF@-20C@0.90Vdd",
+      "physT": 4544512,
+      "e_nJ": 1156.8166528,
+      "d_par_ns": 48.84746341705322
+    },
+    {
+      "label": "ALL-ASAP7 TOP-4 SUM",
+      "trunks": [
+        "w9_asap7_k5_s101",
+        "w9_asap7_k7_s303",
+        "w9_asap7_k3_s404",
+        "w9_asap7_k5_aff_s202"
+      ],
+      "pvt10_mean": 97.776,
+      "pvt10_std": 0.14200000000000065,
+      "pvt10_worst": 97.41,
+      "pvt10_best": 97.92999999999999,
+      "c45_worst": 92.30000000000001,
+      "c45_worst_corner": "SF@-20C@0.90Vdd",
+      "physT": 5944892,
+      "e_nJ": 1466.6427968,
+      "d_par_ns": 48.84746341705322
+    },
+    {
+      "label": "ALL-ASAP7 TOP-5 SUM",
+      "trunks": [
+        "w9_asap7_k5_s101",
+        "w9_asap7_k7_s303",
+        "w9_asap7_k3_s404",
+        "w9_asap7_k5_aff_s202",
+        "rp_asap7_lenet24_128_trunk"
+      ],
+      "pvt10_mean": 97.77199999999999,
+      "pvt10_std": 0.1285145906113388,
+      "pvt10_worst": 97.44,
+      "pvt10_best": 97.92,
+      "c45_worst": 90.0,
+      "c45_worst_corner": "SF@-20C@0.90Vdd",
+      "physT": 6836768,
+      "e_nJ": 1566.6610904000001,
+      "d_par_ns": 48.84746341705322
+    },
+    {
+      "label": "ALL-ASAP7 TOP-6 SUM",
+      "trunks": [
+        "w9_asap7_k5_s101",
+        "w9_asap7_k7_s303",
+        "w9_asap7_k3_s404",
+        "w9_asap7_k5_aff_s202",
+        "rp_asap7_lenet24_128_trunk",
+        "w7_asap7_lenet32_224_v3_trunk"
+      ],
+      "pvt10_mean": 97.80099999999999,
+      "pvt10_std": 0.13110682667199042,
+      "pvt10_worst": 97.48,
+      "pvt10_best": 97.94,
+      "c45_worst": 92.30000000000001,
+      "c45_worst_corner": "SF@-20C@0.90Vdd",
+      "physT": 8226596,
+      "e_nJ": 1754.6301256000002,
+      "d_par_ns": 48.84746341705322
+    },
+    {
+      "label": "ALL-ASAP7 TOP-7 SUM",
+      "trunks": [
+        "w9_asap7_k5_s101",
+        "w9_asap7_k7_s303",
+        "w9_asap7_k3_s404",
+        "w9_asap7_k5_aff_s202",
+        "rp_asap7_lenet24_128_trunk",
+        "w7_asap7_lenet32_224_v3_trunk",
+        "w8_asap7_lenet32_224_trunk"
+      ],
+      "pvt10_mean": 97.848,
+      "pvt10_std": 0.13021520648526336,
+      "pvt10_worst": 97.56,
+      "pvt10_best": 98.02,
+      "c45_worst": 92.80000000000001,
+      "c45_worst_corner": "SF@-20C@0.90Vdd",
+      "physT": 9633240,
+      "e_nJ": 2099.1113352,
+      "d_par_ns": 48.84746341705322
+    },
+    {
+      "label": "ALL-ASAP7 TOP-8 SUM",
+      "trunks": [
+        "w9_asap7_k5_s101",
+        "w9_asap7_k7_s303",
+        "w9_asap7_k3_s404",
+        "w9_asap7_k5_aff_s202",
+        "rp_asap7_lenet24_128_trunk",
+        "w7_asap7_lenet32_224_v3_trunk",
+        "w8_asap7_lenet32_224_trunk",
+        "w7_asap7_lenet24_160_trunk"
+      ],
+      "pvt10_mean": 97.84400000000001,
+      "pvt10_std": 0.12932130528261676,
+      "pvt10_worst": 97.57000000000001,
+      "pvt10_best": 97.99,
+      "c45_worst": 93.8,
+      "c45_worst_corner": "SF@-20C@0.90Vdd",
+      "physT": 10646356,
+      "e_nJ": 2279.5237976000003,
+      "d_par_ns": 48.84746341705322
+    }
+  ]
+}

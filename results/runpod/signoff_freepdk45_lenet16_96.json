@@ -1,0 +1,214 @@
+[
+  {
+    "tag": "rp_freepdk45_lenet16_96_trunk",
+    "ckpt": "/workspace/transistor/results/rp_freepdk45_lenet16_96_trunk.npz",
+    "pdk": "freepdk45",
+    "arch": "lenet16_96",
+    "vdd_nom": 1.1,
+    "physT": 576756,
+    "gate_mm2": 0.03682999077468776,
+    "layout_6x_mm2": 0.5208005268776048,
+    "wire_mm": 326.0491961212158,
+    "mc_full_n": 100,
+    "mc_mean": 93.73719992414117,
+    "mc_std": 11.900016947485307,
+    "mc_p05": 89.20199996232986,
+    "mc_p01": 19.732700101286174,
+    "mc_worst": 10.099999979138374,
+    "mc_best": 97.2900003194809,
+    "mc_energy_pJ": 347168.45954400004,
+    "mc_delay_ns": 51.044326894760125,
+    "mc_conv": 99.97730016708374,
+    "yield_95": 78.0,
+    "yield_96": 63.0,
+    "foundry_tt27": 95.60000002384186,
+    "foundry_worst3": [
+      {
+        "corner": "FS(FNSP)@-20C@0.90Vdd",
+        "acc": 9.70000009983778,
+        "ce": 2.5133321285247803,
+        "energy_pJ": 363822.272,
+        "power_mW": 2654.4523125,
+        "delay_ns": 137.0705337524414,
+        "conv": 100.0
+      },
+      {
+        "corner": "FS(FNSP)@100C@0.90Vdd",
+        "acc": 9.70000009983778,
+        "ce": 2.698202073574066,
+        "energy_pJ": 143348.436,
+        "power_mW": 2568.525,
+        "delay_ns": 55.79190731048584,
+        "conv": 100.0
+      },
+      {
+        "corner": "FS(FNSP)@-20C@1.00Vdd",
+        "acc": 10.34999992698431,
+        "ce": 2.5868149399757385,
+        "energy_pJ": 323684.192,
+        "power_mW": 4508.85525,
+        "delay_ns": 71.79384422302246,
+        "conv": 100.0
+      }
+    ]
+  },
+  {
+    "tag": "rp_freepdk45_lenet16_96_hyb_lossless_acc",
+    "ckpt": "/workspace/transistor/results/rp_freepdk45_lenet16_96_hyb_lossless_acc.npz",
+    "pdk": "freepdk45",
+    "arch": "lenet16_96",
+    "vdd_nom": 1.1,
+    "physT": 511153,
+    "gate_mm2": 0.033317647303183415,
+    "layout_6x_mm2": 0.46472616410114226,
+    "wire_mm": 295.4399699478149,
+    "mc_full_n": 100,
+    "mc_mean": 93.48409993126988,
+    "mc_std": 12.153772419082186,
+    "mc_p05": 87.86599980294704,
+    "mc_p01": 17.554700113087893,
+    "mc_worst": 10.099999979138374,
+    "mc_best": 97.29999959468842,
+    "mc_energy_pJ": 294661.063016,
+    "mc_delay_ns": 44.36248293018341,
+    "mc_conv": 99.97290019094945,
+    "yield_95": 73.0,
+    "yield_96": 60.0,
+    "foundry_tt27": 95.39999961853027,
+    "foundry_worst3": [
+      {
+        "corner": "FS(FNSP)@-20C@0.90Vdd",
+        "acc": 9.70000009983778,
+        "ce": 2.5081971883773804,
+        "energy_pJ": 313151.552,
+        "power_mW": 2616.8205,
+        "delay_ns": 119.67710876464844,
+        "conv": 100.0
+      },
+      {
+        "corner": "FS(FNSP)@-20C@1.00Vdd",
+        "acc": 9.70000009983778,
+        "ce": 2.5859843492507935,
+        "energy_pJ": 278831.536,
+        "power_mW": 4438.363625,
+        "delay_ns": 62.82662868499756,
+        "conv": 100.0
+      },
+      {
+        "corner": "FS(FNSP)@27C@0.90Vdd",
+        "acc": 9.70000009983778,
+        "ce": 2.568625509738922,
+        "energy_pJ": 195846.72,
+        "power_mW": 2532.4808125,
+        "delay_ns": 77.32471084594727,
+        "conv": 100.0
+      }
+    ]
+  },
+  {
+    "tag": "rp_freepdk45_lenet16_96_hyb_bal_2x",
+    "ckpt": "/workspace/transistor/results/rp_freepdk45_lenet16_96_hyb_bal_2x.npz",
+    "pdk": "freepdk45",
+    "arch": "lenet16_96",
+    "vdd_nom": 1.1,
+    "physT": 431636,
+    "gate_mm2": 0.03342401463791262,
+    "layout_6x_mm2": 0.38057834461025775,
+    "wire_mm": 209.68600315093994,
+    "mc_full_n": 100,
+    "mc_mean": 92.24299992360174,
+    "mc_std": 13.734785893484993,
+    "mc_p05": 83.58750015497208,
+    "mc_p01": 10.753400012478233,
+    "mc_worst": 10.099999979138374,
+    "mc_best": 97.21000075340271,
+    "mc_energy_pJ": 209533.39571199997,
+    "mc_delay_ns": 51.172359392166136,
+    "mc_conv": 99.96350026428699,
+    "yield_95": 69.0,
+    "yield_96": 51.0,
+    "foundry_tt27": 94.9999988079071,
+    "foundry_worst3": [
+      {
+        "corner": "FS(FNSP)@-20C@0.90Vdd",
+        "acc": 9.70000009983778,
+        "ce": 2.425230920314789,
+        "energy_pJ": 263134.892,
+        "power_mW": 1649.8934375,
+        "delay_ns": 159.50292587280273,
+        "conv": 100.0
+      },
+      {
+        "corner": "FS(FNSP)@-20C@1.00Vdd",
+        "acc": 9.70000009983778,
+        "ce": 2.4606454968452454,
+        "energy_pJ": 222451.672,
+        "power_mW": 2783.5563125,
+        "delay_ns": 79.9190673828125,
+        "conv": 100.0
+      },
+      {
+        "corner": "FS(FNSP)@-20C@1.10Vdd",
+        "acc": 9.70000009983778,
+        "ce": 2.4978030920028687,
+        "energy_pJ": 211840.668,
+        "power_mW": 4423.246375,
+        "delay_ns": 47.88379669189453,
+        "conv": 100.0
+      }
+    ]
+  },
+  {
+    "tag": "rp_freepdk45_lenet16_96_hyb_eff_4x",
+    "ckpt": "/workspace/transistor/results/rp_freepdk45_lenet16_96_hyb_eff_4x.npz",
+    "pdk": "freepdk45",
+    "arch": "lenet16_96",
+    "vdd_nom": 1.1,
+    "physT": 368976,
+    "gate_mm2": 0.03435569735100912,
+    "layout_6x_mm2": 0.32496277165963094,
+    "wire_mm": 177.4238996772766,
+    "mc_full_n": 100,
+    "mc_mean": 89.90109994336963,
+    "mc_std": 15.363742096280005,
+    "mc_p05": 71.80400039255619,
+    "mc_p01": 9.698800025135279,
+    "mc_worst": 9.580000005662441,
+    "mc_best": 96.910001039505,
+    "mc_energy_pJ": 158128.59082399998,
+    "mc_delay_ns": 63.14544153881073,
+    "mc_conv": 99.9227003455162,
+    "yield_95": 52.0,
+    "yield_96": 33.0,
+    "foundry_tt27": 93.40000003576279,
+    "foundry_worst3": [
+      {
+        "corner": "FS(FNSP)@-20C@0.90Vdd",
+        "acc": 8.899999968707561,
+        "ce": 2.5650195479393005,
+        "energy_pJ": 199604.004,
+        "power_mW": 1079.35878125,
+        "delay_ns": 184.94948959350586,
+        "conv": 100.0
+      },
+      {
+        "corner": "FS(FNSP)@-20C@1.00Vdd",
+        "acc": 8.899999968707561,
+        "ce": 3.215957760810852,
+        "energy_pJ": 173983.14,
+        "power_mW": 1804.0574375,
+        "delay_ns": 96.4397087097168,
+        "conv": 100.0
+      },
+      {
+        "corner": "FS(FNSP)@-20C@1.10Vdd",
+        "acc": 8.899999968707561,
+        "ce": 3.322565793991089,
+        "energy_pJ": 160887.532,
+        "power_mW": 2840.4911875,
+        "delay_ns": 56.62454605102539,
+        "conv": 100.0
+      }
+    ]
+  }
+]

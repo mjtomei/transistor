@@ -1,0 +1,51 @@
+{
+  "cell_name": "sky130_mlp64_drc0",
+  "layer1_only": false,
+  "dims": [
+    784,
+    64,
+    10
+  ],
+  "vdd": 1.65,
+  "n_physical_mosfets": 7632,
+  "n_unique_pcells": 26,
+  "n_ports": 593,
+  "blocks": {
+    "layer_0": {
+      "n_sig_cols": 145,
+      "n_inv_rows": 4,
+      "n_chan_tracks": 500,
+      "x_right_um": 2457.4,
+      "y_bot_um": 0.0,
+      "y_top_um": 2038.800000000017
+    },
+    "layer_1": {
+      "n_sig_cols": 46,
+      "n_inv_rows": 2,
+      "n_chan_tracks": 64,
+      "x_right_um": 801.4,
+      "y_bot_um": 2098.560000000017,
+      "y_top_um": 2453.8400000000165
+    }
+  },
+  "col_w_um": 15.6,
+  "n_m5_trunks": 13,
+  "m5_trunk_w_um": 4.0,
+  "m5_bus_w_um": 40.0,
+  "elapsed_s": 1466.4,
+  "bbox_um": "0.6 -42 2510.46 2495.84",
+  "magic_drc_total": 39996,
+  "netgen_lvs_match": true,
+  "cc_pex_audit": {
+    "exists": true,
+    "n_x": 7632,
+    "n_r": 0,
+    "n_c": 371038
+  },
+  "rc_pex_audit": {
+    "exists": false
+  },
+  "width_um": 2509.86,
+  "height_um": 2537.84,
+  "area_mm2": 6.3696
+}
