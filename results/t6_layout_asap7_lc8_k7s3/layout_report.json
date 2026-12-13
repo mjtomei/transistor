@@ -1,0 +1,37 @@
+{
+  "floorplan": {
+    "pdk": "asap7",
+    "arch": "lc8_k7s3",
+    "grid": "8x8",
+    "alive_tiles": 64,
+    "total_tiles": 64,
+    "max_tile_w_um": 33.779687499999994,
+    "max_tile_h_um": 22.19140625,
+    "chip_w_mm": 0.2859999999999999,
+    "chip_h_mm": 0.2121640625,
+    "chip_area_mm2": 0.060678921874999986,
+    "l0_inv_wire_mean_um": 93.06464310271244,
+    "l0_inv_wire_max_um": 173.0955078125,
+    "l0_drain_wire_mean_um": 19.497488839285715,
+    "l0_drain_wire_max_um": 33.779687499999994,
+    "l0_to_ro_wire_mean_um": 70.419921875,
+    "l0_to_ro_wire_max_um": 105.498046875,
+    "l_ro_drain_wire_um": 257.4,
+    "total_signal_wire_mm": 96.6335373046875,
+    "est_total_wire_c_pf": 48.31676865234375,
+    "l0_drain_wire_r_ohm": 350.9547991071429,
+    "l0_inv_wire_r_ohm": 1675.163575848824,
+    "vs_sky130_mlp64": {},
+    "densest_tile": {
+      "oy": 1,
+      "ox": 5,
+      "n_neurons": 8,
+      "n_sig_cols": 21,
+      "n_used_px": 48,
+      "n_used_p_px": 26,
+      "w_um": 25.167187499999997,
+      "h_um": 20.109375,
+      "n_fets": 209
+    }
+  }
+}
