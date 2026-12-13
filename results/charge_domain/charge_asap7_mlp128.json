@@ -1,0 +1,40 @@
+{
+  "tag": "charge_asap7_mlp128",
+  "pdk": "asap7",
+  "vdd_nom": 0.7,
+  "dims": [
+    784,
+    128,
+    10
+  ],
+  "keep": [
+    0.08,
+    0.6
+  ],
+  "k_max": [
+    4,
+    4
+  ],
+  "n_synapses_active": 8370,
+  "n_synapses_l1": 7629,
+  "n_synapses_l2": 741,
+  "total_unit_caps_syn": 25764,
+  "total_unit_caps_pad": 2348,
+  "total_unit_caps_all": 28112,
+  "total_array_cap_pF": 8.152,
+  "cap_area_mm2": 0.00288,
+  "n_physical_mosfets": 1732,
+  "acc_10k_nom": 97.63,
+  "acc_10k_cap_low_0p8x": 97.63,
+  "acc_10k_cap_high_1p2x": 97.63,
+  "mc_dies": 50,
+  "mc_mean_acc": 97.69,
+  "mc_std_acc": 0.07,
+  "mc_p05_acc": 97.57,
+  "mc_worst_acc": 97.53,
+  "est_energy_cap_pJ": 0.853,
+  "est_energy_sa_clk_pJ": 0.358,
+  "est_energy_total_pJ": 1.211,
+  "t_cyc_ns": 0.85,
+  "wall_sec": 226.3
+}
