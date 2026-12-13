@@ -31,6 +31,18 @@ from sim.ekv import get_pdk
 from sim.cuda_conv_sim import CudaConvNet, ConvSpec
 
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+SKY130_SUBCKT_MAP = {
+    (False, "lvt"): "sky130_fd_pr__nfet_01v8_lvt",
+    (False, "rvt"): "sky130_fd_pr__nfet_01v8",
+    (False, "hvt"): "sky130_fd_pr__nfet_01v8",
+    (True, "lvt"): "sky130_fd_pr__pfet_01v8_lvt",
+    (True, "rvt"): "sky130_fd_pr__pfet_01v8",
+    (True, "hvt"): "sky130_fd_pr__pfet_01v8_hvt",
+}
+
+
 def run_in_eda(cmd: str, work_sub: str, timeout: int = 3600) -> subprocess.CompletedProcess:
     return subprocess.run(
         [
@@ -43,8 +55,8 @@ def run_in_eda(cmd: str, work_sub: str, timeout: int = 3600) -> subprocess.Compl
     )
 
 
-def legal_sky130(w_um: float, l_um: float, is_p: bool) -> tuple[float, float]:
-    l_min = 0.35 if is_p else 0.15
+def legal_sky130(w_um: float, l_um: float, is_p: bool, vt: str = "lvt") -> tuple[float, float]:
+    l_min = 0.35 if (is_p and vt == "lvt") else 0.15
     l_s = max(l_min, min(4.0, round(l_um / 0.01) * 0.01))
     w_s = max(0.42, min(20.0, round(w_um / 0.01) * 0.01))
     return w_s, l_s
@@ -112,35 +124,42 @@ def extract_mlp_spec(ckpt_path: str) -> dict:
     w_all = np.exp(net.log_w.astype(np.float64))
     l_all = np.exp(net.log_l.astype(np.float64))
 
+    inv_vt_n = [str(x) for x in ck["inv_vt_n"].tolist()] if "inv_vt_n" in ck else ["lvt", "lvt"]
+    inv_vt_p = [str(x) for x in ck["inv_vt_p"].tolist()] if "inv_vt_p" in ck else ["lvt", "lvt"]
     layers = []
     for li, d in enumerate(net.descs):
         sp = 2 * d.fan_in + 2
-        inv_wp, inv_lp = legal_sky130(float(w_all[d.inv_param_off]), float(l_all[d.inv_param_off]), True)
-        inv_wn, inv_ln = legal_sky130(float(w_all[d.inv_param_off + 1]), float(l_all[d.inv_param_off + 1]), False)
+        ivn, ivp = inv_vt_n[li], inv_vt_p[li]
+        inv_wp, inv_lp = legal_sky130(float(w_all[d.inv_param_off]), float(l_all[d.inv_param_off]), True, ivp)
+        inv_wn, inv_ln = legal_sky130(float(w_all[d.inv_param_off + 1]), float(l_all[d.inv_param_off + 1]), False, ivn)
+        nr_vt_n = [str(x) for x in ck[f"neuron_vt_n_l{li}"].tolist()] if f"neuron_vt_n_l{li}" in ck else ["lvt"] * d.c_out
+        nr_vt_p = [str(x) for x in ck[f"neuron_vt_p_l{li}"].tolist()] if f"neuron_vt_p_l{li}" in ck else ["lvt"] * d.c_out
         neurons = []
         used_p_in: set[int] = set()
         used_n_in: set[int] = set()
         for co in range(d.c_out):
             base = d.xbar_param_off + co * sp
+            vtn, vtp = nr_vt_n[co], nr_vt_p[co]
             pmos, nmos = [], []
             for f in range(d.fan_in):
                 mp = base + 2 * f
                 if net.active[mp]:
-                    ws, ls = legal_sky130(float(w_all[mp]), float(l_all[mp]), True)
+                    ws, ls = legal_sky130(float(w_all[mp]), float(l_all[mp]), True, vtp)
                     pmos.append({"f": f, "w": ws, "l": ls})
                     used_p_in.add(f)
                 mn = base + 2 * f + 1
                 if net.active[mn]:
-                    ws, ls = legal_sky130(float(w_all[mn]), float(l_all[mn]), False)
+                    ws, ls = legal_sky130(float(w_all[mn]), float(l_all[mn]), False, vtn)
                     nmos.append({"f": f, "w": ws, "l": ls})
                     used_n_in.add(f)
             bp = base + 2 * d.fan_in
             bn = base + 2 * d.fan_in + 1
-            bp_wl = legal_sky130(float(w_all[bp]), float(l_all[bp]), True) if net.active[bp] else None
-            bn_wl = legal_sky130(float(w_all[bn]), float(l_all[bn]), False) if net.active[bn] else None
-            neurons.append({"co": co, "pmos": pmos, "nmos": nmos, "bp": bp_wl, "bn": bn_wl})
+            bp_wl = legal_sky130(float(w_all[bp]), float(l_all[bp]), True, vtp) if net.active[bp] else None
+            bn_wl = legal_sky130(float(w_all[bn]), float(l_all[bn]), False, vtn) if net.active[bn] else None
+            neurons.append({"co": co, "vt_n": vtn, "vt_p": vtp, "pmos": pmos, "nmos": nmos, "bp": bp_wl, "bn": bn_wl})
         layers.append({
             "li": li, "din": d.fan_in, "cout": d.c_out,
+            "inv_vt_n": ivn, "inv_vt_p": ivp,
             "inv_wp": inv_wp, "inv_lp": inv_lp, "inv_wn": inv_wn, "inv_ln": inv_ln,
             "used_p_in": sorted(used_p_in), "used_n_in": sorted(used_n_in),
             "neurons": neurons,
@@ -201,28 +220,29 @@ def build_magic_tcl_and_sch(
     def track_x(ci: int, ti: int) -> float:
         return col_x_left(ci) + 0.90 + ti * TRACK_PITCH
 
-    # Unique PCells cache
-    pcell_defs: dict[tuple[bool, float, float], str] = {}
+    # Unique PCells cache (keyed by polarity, VT flavor, W, L!)
+    pcell_defs: dict[tuple[bool, str, float, float], str] = {}
 
-    def reg_pcell(is_p: bool, w: float, l: float) -> str:
-        key = (is_p, round(w, 2), round(l, 2))
+    def reg_pcell(is_p: bool, vt: str, w: float, l: float) -> str:
+        vt_eff = "rvt" if ((not is_p) and vt == "hvt") else vt
+        key = (is_p, vt_eff, round(w, 2), round(l, 2))
         if key not in pcell_defs:
-            pcell_defs[key] = f"pc_{'p' if is_p else 'n'}_{int(round(w*100)):04d}_{int(round(l*100)):03d}"
+            pcell_defs[key] = f"pc_{'p' if is_p else 'n'}_{vt_eff}_{int(round(w*100)):04d}_{int(round(l*100)):03d}"
         return pcell_defs[key]
 
     target_layers = [spec["layers"][1]] if layer1_only else spec["layers"]
     for L in target_layers:
-        reg_pcell(True, L["inv_wp"], L["inv_lp"])
-        reg_pcell(False, L["inv_wn"], L["inv_ln"])
+        reg_pcell(True, L["inv_vt_p"], L["inv_wp"], L["inv_lp"])
+        reg_pcell(False, L["inv_vt_n"], L["inv_wn"], L["inv_ln"])
         for nr in L["neurons"]:
             for d in nr["pmos"]:
-                reg_pcell(True, d["w"], d["l"])
+                reg_pcell(True, nr["vt_p"], d["w"], d["l"])
             for d in nr["nmos"]:
-                reg_pcell(False, d["w"], d["l"])
+                reg_pcell(False, nr["vt_n"], d["w"], d["l"])
             if nr["bp"]:
-                reg_pcell(True, nr["bp"][0], nr["bp"][1])
+                reg_pcell(True, nr["vt_p"], nr["bp"][0], nr["bp"][1])
             if nr["bn"]:
-                reg_pcell(False, nr["bn"][0], nr["bn"][1])
+                reg_pcell(False, nr["vt_n"], nr["bn"][0], nr["bn"][1])
 
     half_m5 = M5_TRUNK_W / 2.0
     # 2 side-by-side via4 pads on 4um trunk (at +/-0.95 -> pad +/-0.90 merges cleanly to 3.70 um < 4.0 um!),
@@ -300,8 +320,8 @@ def build_magic_tcl_and_sch(
         "array set PC_SX {}; array set PC_SY {}; array set PC_DX {}; array set PC_DY {}; array set PC_GX {}; array set PC_GY {}; array set PC_W {}; array set PC_H {}",
     ]
 
-    for (is_p, w, l), cname in sorted(pcell_defs.items()):
-        dev_type = "sky130::sky130_fd_pr__pfet_01v8_lvt" if is_p else "sky130::sky130_fd_pr__nfet_01v8_lvt"
+    for (is_p, vt, w, l), cname in sorted(pcell_defs.items()):
+        dev_type = f"sky130::{SKY130_SUBCKT_MAP[(is_p, vt)]}"
         tcl += [
             f"load {cname} -silent",
             "units microns",
@@ -395,8 +415,8 @@ def build_magic_tcl_and_sch(
         x_trk_p: dict[int, float] = {f: track_x(ci, max_xbar_tracks + ti) for f, (ci, ti) in p_map.items()}
 
         used_p = L["used_p_in"]
-        cn_inv_n = reg_pcell(False, L["inv_wn"], L["inv_ln"])
-        cn_inv_p = reg_pcell(True, L["inv_wp"], L["inv_lp"])
+        cn_inv_n = reg_pcell(False, L["inv_vt_n"], L["inv_wn"], L["inv_ln"])
+        cn_inv_p = reg_pcell(True, L["inv_vt_p"], L["inv_wp"], L["inv_lp"])
         inv_hn = L["inv_wn"] + 2.2
         inv_hp = L["inv_wp"] + 2.2
 
@@ -459,8 +479,10 @@ def build_magic_tcl_and_sch(
                 inv_out_x[f] = xo_m4
                 inv_in_y[f] = y_out - 1.1
                 inv_out_y[f] = y_out
-                sch_devs.append(f"Xinv_p_l{L['li']}_{f} {inb_pfx}{f} {in_pfx}{f} vdd vdd sky130_fd_pr__pfet_01v8_lvt w={L['inv_wp']:.2f} l={L['inv_lp']:.2f}")
-                sch_devs.append(f"Xinv_n_l{L['li']}_{f} {inb_pfx}{f} {in_pfx}{f} vss vss sky130_fd_pr__nfet_01v8_lvt w={L['inv_wn']:.2f} l={L['inv_ln']:.2f}")
+                inv_p_sub = SKY130_SUBCKT_MAP[(True, L["inv_vt_p"])]
+                inv_n_sub = SKY130_SUBCKT_MAP[(False, L["inv_vt_n"])]
+                sch_devs.append(f"Xinv_p_l{L['li']}_{f} {inb_pfx}{f} {in_pfx}{f} vdd vdd {inv_p_sub} w={L['inv_wp']:.2f} l={L['inv_lp']:.2f}")
+                sch_devs.append(f"Xinv_n_l{L['li']}_{f} {inb_pfx}{f} {in_pfx}{f} vss vss {inv_n_sub} w={L['inv_wn']:.2f} l={L['inv_ln']:.2f}")
             y_cur = y_vdd + 3.4
 
         # Zero-crossing horizontal M3 channel
@@ -550,34 +572,36 @@ def build_magic_tcl_and_sch(
                         f"place_via1 {tx:.3f} {y_nt2:.3f}; route_m2_v {tx:.3f} {y_nt2:.3f} {y_vdd:.3f}",
                     ]
 
+            nr_n_sub = SKY130_SUBCKT_MAP[(False, nr["vt_n"])]
+            nr_p_sub = SKY130_SUBCKT_MAP[(True, nr["vt_p"])]
             for d in nr["nmos"]:
                 f = d["f"]
                 ci, _ = n_map[f]
                 x0 = col_x_left(ci) + 2.0
-                cn = reg_pcell(False, d["w"], d["l"])
+                cn = reg_pcell(False, nr["vt_n"], d["w"], d["l"])
                 tcl.append(f"place_fet {cn} {x0:.3f} {y_n:.3f} {y_vss:.3f} {y_vout:.3f} {y_gn:.3f} {x_trk_n[f]:.3f} 0 0")
                 n_m4_ymax[f] = max(n_m4_ymax.get(f, y_gn), y_gn)
-                sch_devs.append(f"Xn_l{L['li']}_c{co}_f{f} {out_pfx}{co} {in_pfx}{f} vss vss sky130_fd_pr__nfet_01v8_lvt w={d['w']:.2f} l={d['l']:.2f}")
+                sch_devs.append(f"Xn_l{L['li']}_c{co}_f{f} {out_pfx}{co} {in_pfx}{f} vss vss {nr_n_sub} w={d['w']:.2f} l={d['l']:.2f}")
 
             for d in nr["pmos"]:
                 f = d["f"]
                 ci, _ = p_map[f]
                 x0 = col_x_left(ci) + 2.0
-                cn = reg_pcell(True, d["w"], d["l"])
+                cn = reg_pcell(True, nr["vt_p"], d["w"], d["l"])
                 tcl.append(f"place_fet {cn} {x0:.3f} {y_p:.3f} {y_vdd:.3f} {y_vout:.3f} {y_gp:.3f} {x_trk_p[f]:.3f} 0 0")
                 p_m4_ymax[f] = max(p_m4_ymax.get(f, y_gp), y_gp)
-                sch_devs.append(f"Xp_l{L['li']}_c{co}_f{f} {out_pfx}{co} {inb_pfx}{f} vdd vdd sky130_fd_pr__pfet_01v8_lvt w={d['w']:.2f} l={d['l']:.2f}")
+                sch_devs.append(f"Xp_l{L['li']}_c{co}_f{f} {out_pfx}{co} {inb_pfx}{f} vdd vdd {nr_p_sub} w={d['w']:.2f} l={d['l']:.2f}")
 
             if nr["bn"]:
                 xb_n = col_x_left(bias_col_n) + 2.0
-                cn = reg_pcell(False, nr["bn"][0], nr["bn"][1])
+                cn = reg_pcell(False, nr["vt_n"], nr["bn"][0], nr["bn"][1])
                 tcl.append(f"place_fet {cn} {xb_n:.3f} {y_n:.3f} {y_vss:.3f} {y_vout:.3f} {y_vdd:.3f} 0.0 1 0")
-                sch_devs.append(f"Xbn_l{L['li']}_c{co} {out_pfx}{co} vdd vss vss sky130_fd_pr__nfet_01v8_lvt w={nr['bn'][0]:.2f} l={nr['bn'][1]:.2f}")
+                sch_devs.append(f"Xbn_l{L['li']}_c{co} {out_pfx}{co} vdd vss vss {nr_n_sub} w={nr['bn'][0]:.2f} l={nr['bn'][1]:.2f}")
             if nr["bp"]:
                 xb_p = col_x_left(bias_col_p) + 2.0
-                cn = reg_pcell(True, nr["bp"][0], nr["bp"][1])
+                cn = reg_pcell(True, nr["vt_p"], nr["bp"][0], nr["bp"][1])
                 tcl.append(f"place_fet {cn} {xb_p:.3f} {y_p:.3f} {y_vdd:.3f} {y_vout:.3f} {y_vss:.3f} 0.0 0 1")
-                sch_devs.append(f"Xbp_l{L['li']}_c{co} {out_pfx}{co} vss vdd vdd sky130_fd_pr__pfet_01v8_lvt w={nr['bp'][0]:.2f} l={nr['bp'][1]:.2f}")
+                sch_devs.append(f"Xbp_l{L['li']}_c{co} {out_pfx}{co} vss vdd vdd {nr_p_sub} w={nr['bp'][0]:.2f} l={nr['bp'][1]:.2f}")
 
             if add_out_ports:
                 tcl.append(f"box {x_right-0.8:.3f} {y_vout-0.25:.3f} {x_right-0.2:.3f} {y_vout+0.25:.3f}; label {out_pfx}{co} c m3; port make")

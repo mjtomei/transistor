@@ -1,0 +1,68 @@
+{
+  "name": "t8_a7_ctrl_rvt",
+  "pdk": "asap7",
+  "vdd_nom": 0.7,
+  "n_fets": 7844,
+  "inv_vt_n": [
+    "rvt",
+    "rvt"
+  ],
+  "inv_vt_p": [
+    "rvt",
+    "rvt"
+  ],
+  "dc_corners": {
+    "ss_125C_09v": {
+      "tag": "dc_ss_125C_09v",
+      "corner": "ss",
+      "temp_c": 125.0,
+      "vdd": 0.63,
+      "acc": 100.0,
+      "power_mW": 13.223746733399999,
+      "wall_s": 433.08129503496457
+    },
+    "ff_m40C_11v": {
+      "tag": "dc_ff_m40C_11v",
+      "corner": "ff",
+      "temp_c": -40.0,
+      "vdd": 0.77,
+      "acc": 100.0,
+      "power_mW": 51.632404054,
+      "wall_s": 520.351625810028
+    },
+    "tt_27C": {
+      "tag": "dc_tt_27C",
+      "corner": "tt",
+      "temp_c": 27.0,
+      "vdd": 0.7,
+      "acc": 100.0,
+      "power_mW": 26.621214228000003,
+      "wall_s": 537.9728774350369
+    }
+  },
+  "tran_tt": {
+    "n_digits": 4,
+    "acc": 100.0,
+    "t95_mean_ns": 0.10906249999999998,
+    "t95_max_ns": 0.1434375,
+    "e_t95_mean_pJ": 3.7768327527196868,
+    "edp_mean_fJs": 4.769811534097906e-07,
+    "p_dc_mean_mW": 27.841224844999996
+  },
+  "tran_ss": {
+    "n_digits": 4,
+    "acc": 100.0,
+    "t95_mean_ns": 0.2455,
+    "t95_max_ns": 0.3605,
+    "e_t95_mean_pJ": 4.353343510131,
+    "edp_mean_fJs": 1.3917388583324518e-06,
+    "p_dc_mean_mW": 13.7196107685
+  },
+  "mc_pvt": {
+    "n_dies": 0,
+    "n_imgs_per_die": 20,
+    "mean_acc": 0.0,
+    "min_acc": 0.0,
+    "mean_power_mW": 0.0
+  }
+}
