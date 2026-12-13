@@ -931,8 +931,12 @@ def run_multivt_training(args: argparse.Namespace) -> None:
         pdk=args.tech, vdd_nom=args.vdd, vt_mode=args.vt_mode,
         n_vts=n_vts, p_vts=p_vts, pair_vts=pair_vts,
         fixed_syn_vt_n=syn_n, fixed_syn_vt_p=syn_p, seed=args.seed,
+        layout_style=args.layout_style,
     ).to(device)
     mlp.to_device_buffers(device)
+    use_layout_rc = not args.no_layout_rc
+    if use_layout_rc:
+        mlp.refresh_layout_rc(cm_tt, target_keep=args.keep)
 
     vt_params = list(mlp.vt_logits_pair.parameters()) + list(mlp.vt_logits_p.parameters()) + list(mlp.vt_logits_n.parameters())
     vt_param_ids = {id(p) for p in vt_params}
@@ -948,8 +952,8 @@ def run_multivt_training(args: argparse.Namespace) -> None:
 
     inv_desc = ",".join(f"{vn}:{vp}" for vn, vp in inv_vts)
     print(
-        f"\n=== [TRACK-8 MULTI-VT GPU BSIM BACKPROP] {args.out_tag} | {args.tech.upper()}@{args.vdd:.2f}V | "
-        f"mode={args.vt_mode} inv=[{inv_desc}] n_vts={n_vts} p_vts={p_vts} | "
+        f"\n=== [UNIFIED V2 MULTI-VT + LAYOUT-RC GPU BSIM BACKPROP] {args.out_tag} | {args.tech.upper()}@{args.vdd:.2f}V | "
+        f"layout={args.layout_style} rc={use_layout_rc} | mode={args.vt_mode} inv=[{inv_desc}] n_vts={n_vts} p_vts={p_vts} | "
         f"L_syn_n={cm_tt[0].l_syn_n_vals} L_syn_p={cm_tt[0].l_syn_p_vals} | "
         f"dims={args.dims} keep={args.keep} ew={args.energy_weight} dw={args.delay_weight} ===",
         flush=True,
@@ -966,10 +970,16 @@ def run_multivt_training(args: argparse.Namespace) -> None:
 
         if ep == p1:
             mlp.apply_pruning([min(1.0, kf * 2.5) for kf in args.keep])
+            if use_layout_rc:
+                mlp.refresh_layout_rc(cm_tt, target_keep=args.keep)
         elif ep == p2:
             mlp.apply_pruning([min(1.0, kf * 1.5) for kf in args.keep])
+            if use_layout_rc:
+                mlp.refresh_layout_rc(cm_tt, target_keep=args.keep)
         elif ep == p3:
             mlp.apply_pruning(args.keep)
+            if use_layout_rc:
+                mlp.refresh_layout_rc(cm_tt, target_keep=None)
         use_qat = (not args.no_qat) and (ep >= qat_start)
 
         # Gumbel-Softmax temperature annealing -> hard STE -> deterministic discrete QAT
@@ -996,6 +1006,7 @@ def run_multivt_training(args: argparse.Namespace) -> None:
             vo, p_tot, d_tot, e_tot = mlp(
                 xb, cm_l, noise_v=noise_v, quantize_ste=use_qat,
                 vt_tau=vt_tau, vt_hard=vt_hard, vt_gumbel=vt_gumbel,
+                use_layout_rc=use_layout_rc,
             )
             logits = (vo / vdd_c - 0.5) * logit_scale
             loss = F.cross_entropy(logits, yb)
@@ -1021,7 +1032,10 @@ def run_multivt_training(args: argparse.Namespace) -> None:
                         )
                         hits += int((v_o.argmax(dim=1) == y_te[s0 : s0 + 2000]).sum().item())
                     accs.append(f"{tag_c}={hits/len(X_te)*100:.2f}%")
-                _, pt0, dt0, et0 = mlp(X_te[:500], corner_pool[0], noise_v=0.0, quantize_ste=use_qat, vt_tau=0.2, vt_hard=True, vt_gumbel=False)
+                _, pt0, dt0, et0 = mlp(
+                    X_te[:500], corner_pool[0], noise_v=0.0, quantize_ste=use_qat,
+                    vt_tau=0.2, vt_hard=True, vt_gumbel=False, use_layout_rc=use_layout_rc,
+                )
                 im_str = ",".join(f"{float(v):.2f}" for v in torch.exp(mlp.log_inv_mult).cpu().numpy())
                 dv = mlp.get_discrete_neuron_vts()
                 vt_str = " ".join(
@@ -1051,6 +1065,8 @@ def run_multivt_training(args: argparse.Namespace) -> None:
         "tag": args.out_tag, "tech": args.tech, "vdd_nom": args.vdd,
         "dims": args.dims, "keep": args.keep,
         "vt_mode": args.vt_mode,
+        "layout_style": args.layout_style,
+        "use_layout_rc": use_layout_rc,
         "inv_vt_n": exp_meta["inv_vt_n"], "inv_vt_p": exp_meta["inv_vt_p"],
         "vt_counts": exp_meta["vt_counts"],
         "w_max_mult": float(args.w_max_mult), "qat": not args.no_qat,

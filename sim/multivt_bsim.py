@@ -24,6 +24,7 @@ import torch
 import torch.nn.functional as F
 
 from sim.ekv import get_pdk
+from sim.layout_parasitics import compute_mlp_layout_parasitics, ChipLayoutParasitics
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 LN20 = float(math.log(20.0))
@@ -299,7 +300,9 @@ class BsimMultiVtLayerCorner:
         self.vm_inv = vg_m
 
         dT = (temp_c + 273.15) - 300.15
-        self.rw_unit = max(0.01 * self.tech.r_wire_ohm_per_um, self.tech.r_wire_ohm_per_um * (1.0 + self.tech.alpha_metal_temp * dT))
+        self.temp_c = float(temp_c)
+        self.temp_r_mult = max(0.25, 1.0 + self.tech.alpha_metal_temp * dT)
+        self.rw_unit = max(0.01 * self.tech.r_wire_ohm_per_um, self.tech.r_wire_ohm_per_um * self.temp_r_mult)
 
         fx_inv = np.clip((vdd - vinv) * self.inv_dvg, 0.0, self.ng - 1.0001)
         i0_inv = fx_inv.astype(np.int64)
@@ -512,6 +515,7 @@ class AnalogMultiVtBsimMlp(torch.nn.Module):
         fixed_syn_vt_n: list[str] | None = None,
         fixed_syn_vt_p: list[str] | None = None,
         seed: int = 42,
+        layout_style: str = "standard",
     ):
         super().__init__()
         self.dims = dims
@@ -519,6 +523,9 @@ class AnalogMultiVtBsimMlp(torch.nn.Module):
         self.w_max = float(w_max)
         self.w_min_eff = float(w_min_eff)
         self.pdk = pdk
+        self.vdd_nom = float(vdd_nom)
+        self.layout_style = str(layout_style)
+        self.layout_rc: ChipLayoutParasitics | None = None
         self.vt_mode = vt_mode
         self.n_vts = list(n_vts)
         self.p_vts = list(p_vts)
@@ -593,6 +600,37 @@ class AnalogMultiVtBsimMlp(torch.nn.Module):
         self.fixed_alpha_p = [a.to(device) for a in self.fixed_alpha_p]
         self.fixed_alpha_n = [a.to(device) for a in self.fixed_alpha_n]
 
+    def refresh_layout_rc(
+        self,
+        cm_ref_list: list[BsimMultiVtLayerCorner],
+        target_keep: list[float] | None = None,
+    ) -> ChipLayoutParasitics:
+        """Recompute exact Track-1/Track-2 layout RC + PDN parasitics for multi-VT MLP."""
+        with torch.no_grad():
+            im_np = torch.exp(self.log_inv_mult).detach().cpu().numpy()
+            wp_l, wn_l, bp_l, bn_l, inv_wp, inv_wn = [], [], [], [], [], []
+            for i in range(self.n_layers):
+                weff = (self.W[i].detach() * self.masks[i].detach()).cpu().numpy()
+                if target_keep is not None and float(self.masks[i].mean().item()) > target_keep[i] * 1.25:
+                    aw = np.abs(weff)
+                    k_keep = max(4, int(round(target_keep[i] * aw.shape[0])))
+                    idx_top = np.argpartition(aw, -k_keep, axis=0)[-k_keep:]
+                    proj = np.zeros_like(weff)
+                    np.put_along_axis(proj, idx_top, np.take_along_axis(weff, idx_top, axis=0), axis=0)
+                    weff = proj
+                wp_l.append(np.maximum(weff, 0.0))
+                wn_l.append(np.maximum(-weff, 0.0))
+                bp_l.append(self.bp[i].detach().cpu().numpy())
+                bn_l.append(self.bn[i].detach().cpu().numpy())
+                inv_wp.append(float(cm_ref_list[i].wp_inv0 * im_np[i]))
+                inv_wn.append(float(cm_ref_list[i].wn_inv0 * im_np[i]))
+            lp = compute_mlp_layout_parasitics(
+                self.pdk, self.dims, wp_l, wn_l, inv_wp, inv_wn, bp_l, bn_l,
+                layout_style=self.layout_style,
+            )
+            self.layout_rc = lp
+            return lp
+
     def apply_pruning(self, keep_fracs: list[float]):
         with torch.no_grad():
             for i, kf in enumerate(keep_fracs):
@@ -665,10 +703,12 @@ class AnalogMultiVtBsimMlp(torch.nn.Module):
         vt_tau: float = 0.5,
         vt_hard: bool = True,
         vt_gumbel: bool = False,
+        use_layout_rc: bool = True,
     ):
         h = x
         p_tot = torch.zeros((), device=x.device)
         d_tot = torch.zeros((), device=x.device)
+        e_dyn = torch.zeros((), device=x.device)
         inv_mults = torch.exp(self.log_inv_mult)
         wu = layer_cms[0].wu
         max_nf = max(1, int(round(self.w_max / wu)))
@@ -694,10 +734,14 @@ class AnalogMultiVtBsimMlp(torch.nn.Module):
         bn_effs = [q_bias(self.bn[i]) for i in range(self.n_layers)]
         alphas = [self._get_alphas(i, tau=vt_tau, hard=vt_hard, use_gumbel=vt_gumbel) for i in range(self.n_layers)]
 
+        lp = self.layout_rc if use_layout_rc else None
+        tau_stages = []
+
         for i in range(self.n_layers):
             cm = layer_cms[i]
             ap, an = alphas[i]  # (Dout, Kp), (Dout, Kn)
-            h, p_xb, dF = BsimMultiVtKclLayerFn.apply(h, W_effs[i], self.masks[i], bp_effs[i], bn_effs[i], ap, an, cm, noise_v)
+            h_in = h
+            h, p_xb, dF = BsimMultiVtKclLayerFn.apply(h_in, W_effs[i], self.masks[i], bp_effs[i], bn_effs[i], ap, an, cm, noise_v)
             im = inv_mults[i]
             Weff = W_effs[i] * self.masks[i]
             Wp = torch.relu(Weff)
@@ -709,38 +753,80 @@ class AnalogMultiVtBsimMlp(torch.nn.Module):
             c_gg_n_o = an @ cm.c_gg_n_vec  # (Dout,)
             c_dd_n_o = an @ cm.c_dd_n_vec  # (Dout,)
 
-            # 1) Inverter settling delay (sum over downstream PMOS synapses weighted by each neuron's c_gg_p_o!)
-            c_inv_load = (Wp * c_gg_p_o.unsqueeze(0)).sum(dim=1) + cm.c_dd_inv0 * im + cm.tech.c_wire_f_per_um * self.inv_wire_um[i]
-            r_inv = 1.0 / (cm.g_inv0 * im) + cm.rw_unit * self.inv_wire_um[i]
-            tau_inv_i = LN20 * r_inv * c_inv_load
-            tau_inv_l = smooth_max(tau_inv_i, dim=0, beta=12.0)
+            if lp is not None:
+                lrc = lp.layers[i]
+                tm = cm.temp_r_mult
+                c_inv_gate = (Wp * c_gg_p_o.unsqueeze(0)).sum(dim=1)
+                c_inv_tot = c_inv_gate + cm.c_dd_inv0 * im + lrc.c_inv_wire_f
+                r_inv_drv = 1.0 / (cm.g_inv0 * im)
+                r_inv_w = lrc.r_inv_wire_ohm * tm
+                tau_inv_i = r_inv_drv * c_inv_tot + r_inv_w * (0.5 * lrc.c_inv_wire_f + c_inv_gate)
+                used_p_mask = (Wp > 0.0).any(dim=1)
+                if used_p_mask.any():
+                    tau_inv_l = smooth_max(tau_inv_i[used_p_mask], dim=0, beta=10.0)
+                    e_dyn = e_dyn + (c_inv_tot[used_p_mask] * h_in[:, used_p_mask].var(dim=0, unbiased=False)).sum()
+                else:
+                    tau_inv_l = torch.zeros((), device=x.device)
 
-            # 2) Crossbar settling delay (drain cap of neuron j + next-layer inverter + NMOS gate loads)
-            c_out_j = (
-                c_dd_p_o * (Wp.sum(dim=0) + bp_effs[i])
-                + c_dd_n_o * (Wn.sum(dim=0) + bn_effs[i])
-                + cm.tech.c_wire_f_per_um * self.out_wire_um[i]
-            )
-            if i + 1 < self.n_layers:
-                cm_next = layer_cms[i + 1]
-                im_next = inv_mults[i + 1]
-                _, an_next = alphas[i + 1]
-                c_gg_n_next_o = an_next @ cm_next.c_gg_n_vec
-                Wn_next = torch.relu(-(W_effs[i + 1] * self.masks[i + 1]))
-                c_next_g = cm_next.c_gg_inv0 * im_next + (Wn_next * c_gg_n_next_o.unsqueeze(0)).sum(dim=1)
-                c_out_j = c_out_j + c_next_g
+                c_dev_out = c_dd_p_o * (Wp.sum(dim=0) + bp_effs[i]) + c_dd_n_o * (Wn.sum(dim=0) + bn_effs[i])
+                if i + 1 < self.n_layers:
+                    cm_next = layer_cms[i + 1]
+                    im_next = inv_mults[i + 1]
+                    _, an_next = alphas[i + 1]
+                    c_gg_n_next_o = an_next @ cm_next.c_gg_n_vec
+                    Wn_next = torch.relu(-(W_effs[i + 1] * self.masks[i + 1]))
+                    c_next_g = cm_next.c_gg_inv0 * im_next + (Wn_next * c_gg_n_next_o.unsqueeze(0)).sum(dim=1)
+                else:
+                    c_next_g = torch.full(
+                        (self.dims[i + 1],),
+                        10e-15 if self.pdk == "sky130" else (2e-15 if self.pdk == "asap7" else cm.tech.out_load_cap_f),
+                        device=x.device,
+                    )
+                c_out_tot = c_dev_out + c_next_g + lrc.c_out_wire_f
+                r_rail = lrc.r_out_elmore_ohm * tm
+                r_br = lrc.r_bridge_ohm * tm
+                tau_xb_bo = (1.0 / dF + r_rail) * c_out_tot.unsqueeze(0) + r_br * (0.5 * lrc.c_bridge_f + c_next_g.unsqueeze(0))
+                tau_xb_l = smooth_max(tau_xb_bo, dim=1, beta=12.0).mean()
+                tau_stages.append(tau_inv_l)
+                tau_stages.append(tau_xb_l)
+                e_dyn = e_dyn + (c_out_tot * h.var(dim=0, unbiased=False)).sum()
             else:
-                c_out_j = c_out_j + cm.tech.out_load_cap_f
+                # Legacy heuristic wire-RC
+                c_inv_load = (Wp * c_gg_p_o.unsqueeze(0)).sum(dim=1) + cm.c_dd_inv0 * im + cm.tech.c_wire_f_per_um * self.inv_wire_um[i]
+                r_inv = 1.0 / (cm.g_inv0 * im) + cm.rw_unit * self.inv_wire_um[i]
+                tau_inv_i = LN20 * r_inv * c_inv_load
+                tau_inv_l = smooth_max(tau_inv_i, dim=0, beta=12.0)
 
-            r_xbar_bo = 1.0 / dF + cm.rw_unit * self.out_wire_um[i]
-            tau_xbar_bo = LN20 * r_xbar_bo * c_out_j.unsqueeze(0)
-            tau_xbar_l = smooth_max(tau_xbar_bo, dim=1, beta=10.0).mean()
+                c_out_j = (
+                    c_dd_p_o * (Wp.sum(dim=0) + bp_effs[i])
+                    + c_dd_n_o * (Wn.sum(dim=0) + bn_effs[i])
+                    + cm.tech.c_wire_f_per_um * self.out_wire_um[i]
+                )
+                if i + 1 < self.n_layers:
+                    cm_next = layer_cms[i + 1]
+                    im_next = inv_mults[i + 1]
+                    _, an_next = alphas[i + 1]
+                    c_gg_n_next_o = an_next @ cm_next.c_gg_n_vec
+                    Wn_next = torch.relu(-(W_effs[i + 1] * self.masks[i + 1]))
+                    c_next_g = cm_next.c_gg_inv0 * im_next + (Wn_next * c_gg_n_next_o.unsqueeze(0)).sum(dim=1)
+                    c_out_j = c_out_j + c_next_g
+                else:
+                    c_out_j = c_out_j + cm.tech.out_load_cap_f
+
+                r_xbar_bo = 1.0 / dF + cm.rw_unit * self.out_wire_um[i]
+                tau_xbar_bo = LN20 * r_xbar_bo * c_out_j.unsqueeze(0)
+                tau_xbar_l = smooth_max(tau_xbar_bo, dim=1, beta=10.0).mean()
+                d_tot = d_tot + tau_inv_l + tau_xbar_l
 
             p_inv_l = (self.dims[i] * cm.p_inv0) * im
             p_tot = p_tot + p_xb + p_inv_l
-            d_tot = d_tot + tau_inv_l + tau_xbar_l
 
-        e_tot = p_tot * d_tot
+        if lp is not None:
+            s1 = sum(tau_stages)
+            s2 = sum(t * t for t in tau_stages)
+            d_tot = s1 + (LN20 - 1.0) * torch.sqrt(s2 + 1e-24)
+
+        e_tot = p_tot * d_tot + e_dyn
         return h, p_tot, d_tot, e_tot
 
 

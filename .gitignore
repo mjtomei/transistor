@@ -76,3 +76,6 @@ spice_verify/fullchip_*/_*
 spice_verify/offset_ens_rc/**/_*/
 spice_verify/asap7_rc_tran_random/**/_*/
 spice_verify/rc_tran_random_mc/**/_*/
+
+# Multi-VT BSIM LUT banks (regenerable via spice_verify/build_multivt_luts.py)
+sim/bsim_luts_multivt/
