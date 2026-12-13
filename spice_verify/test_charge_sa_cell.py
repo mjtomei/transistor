@@ -277,7 +277,13 @@ def emit_sa_row_library_tcl() -> tuple[list[str], list[str], dict]:
             continue
         xlo = max(0.20, min(xs) - 0.20)
         xhi = min(CELL_W - 0.20, max(xs) + 0.20)
+        if net == "dm":
+            # Physically balance dm capacitance to dp (nulling +33mV StrongARM systematic offset to ~0mV!):
+            # extend dm M3 leftward into open corridor at y=5.26 + add M3 balance plate at y=5.26..6.60 (x=1.0..9.5)!
+            xlo = 1.00
         tcl.append(f"route_m3_h {xlo:.3f} {xhi:.3f} {TRK_Y[net]:.3f} 0.18")
+    # Clean M3 balance plate tied to dm (y=5.26..6.60, x=1.00..9.50 -> ~1.65 fF, >=0.68um clear of dp=4.40 & sa_clkb=7.90!)
+    tcl.append("box 1.00 5.08 9.50 6.60; paint m3")
 
     # Global M4 vertical clock taps (placed in clean x gap away from via2 pads!)
     X_RST_M4 = 3.80

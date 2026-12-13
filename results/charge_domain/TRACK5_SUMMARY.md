@@ -66,46 +66,46 @@
 - **Trained Tape-Out Model (`charge_sky130_vpp_mlp128`, `784 → 128 → 10`, `keep=(0.07, 0.70)`, `K=(2,3)`):**
   - Full-10k MNIST nominal: **`97.45%`** (`97.41%` under exact extracted 3D PEX `C_gnd + Cc_in = 311 fF`, **`97.26% ± 0.10%`** 50-die MC, worst die **`97.02%`** — zero retraining needed because balanced capacitive voltage dividers are nearly invariant to symmetric parasitic loading!).
 - **Physical Signoff Metrics (`spice_verify/build_sky130_charge_fullchip.py`):**
-  - **Die Footprint:** **`1.890 × 1.921 mm = 3.630 mm²`** (**`1.75×` smaller** than signed-off Wave-19 `sky130_mlp64`'s `6.37 mm²`!).
-  - **Device Count:** **`2,786` RVT FETs** (`128` flipped 21-FET `charge_sa_row` + `10` `charge_rst2_row` + `13` `charge_clk_buf` slices) + **`14,438` foundry `cap_vpp_02p4x04p6_m1m2_noshield`** capacitors (`12,612` L1 + `1,826` L2 = `63.09 pF`).
+  - **Die Footprint:** **`1.890 × 2.031 mm = 3.838 mm²`** (**`1.66×` smaller** than signed-off Wave-19 `sky130_mlp64`'s `6.37 mm²`!).
+  - **Device Count:** **`2,840` RVT FETs** (`128` flipped offset-nulled 21-FET `charge_sa_row` + `10` `charge_rst2_row` + `22` `charge_clk_buf` slices) + **`14,438` foundry `cap_vpp_02p4x04p6_m1m2_noshield`** capacitors (`12,612` L1 + `1,826` L2 = `63.09 pF`).
   - **Magic Foundry `drc(full)`:** **`0` errors** (`Total DRC errors found: 0`, `No errors found.` — both full-chip live and expanded-GDSII read-back verified on leaf cells).
-  - **Netgen LVS:** **`100%` Unique Match** (`Final result: Circuits match uniquely.` across all `14,438` VPP caps, `2,786` FETs, and `716` top-level pins).
-  - **True 3D `extresist` R+C+Cc Extraction (`tol = 10`):** **`35,741` wire resistors + `282,381` parasitic capacitors = `316.92 pF`** (`118.47 pF` ground + `198.46 pF` wire-to-wire `Cc`).
-  - **Grounded M3 `VSS` Shielding Effectiveness:**
+  - **Netgen LVS:** **`100%` Unique Match** (`Final result: Circuits match uniquely.` across all `14,438` VPP caps, `2,840` FETs, and `716` top-level pins).
+  - **True 3D `extresist` R+C+Cc Extraction (`tol = 10`):** **`40,185` wire resistors + `283,420` parasitic capacitors = `341.32 pF`** (`144.73 pF` ground + `196.59 pF` wire-to-wire `Cc`).
+  - **Symmetric M3 `VSS` Shielding & Zero-Offset Comparator Engineering:**
+    - Symmetric M3 `VSS` shields flanking BOTH sides of `h1m`/`o2m` (`0.00`, `1.72`) and `h1p`/`o2p` (`1.72`, `3.44`) + matched rail lengths crushed `C_gnd(p - m)` skew by `10×` (`-107 fF → -11 fF`), achieving **`r = 0.9993` L1 charge-redistribution correlation** to the GPU model!
     - Neighbor-neuron crosstalk `Cc_nbr`: **`0.11 fF` median (`0.19 fF` max)** on L1, **`0.00 fF`** on L2 (`>2,000×` below summing node C!).
-    - Symmetric differential `Cc_diff`: `10.60 fF` (L1) / `13.47 fF` (L2); symmetric M4-over-M3 `Cc_in`: `71.95 fF` (cancels common-mode).
-    - Per-rail wire-to-ground `C_gnd`: `238.53 fF` median (L1), `260.18 fF` median (L2).
-  - **Physical-Verification Engineering Lesson:** True 3D extraction revealed real routing loads (`q_j` median `455.6 fF`, `bstep1` `2.31 pF`, `o2p/o2m` `260 fF`) that required upsizing reset switches (`3.3×` to `2.10/0.25` low-leakage RVT), `q_j` line drivers (`3.2×` 2-leg `3.36/4.20`), `bstep1` clock buffer (`3×` to 6 slices), and a clean non-overlapping 4-phase clock schedule (`1.5 ns` reset, `1.4 ns` non-overlap guard band, `2.3 ns` L1 eval, `4.8 ns` SA + `q_j` + L2 + hold = `10.0 ns` cycle).
+    - Adding a `0`-DRC M3 capacitance balance plate on `dm` inside `charge_sa_row` nulled the systematic comparator offset from **`+33 mV` down to `-1 mV` (`TT`) / `+1 mV` (`FF`) / `-7 mV` (`SS@125°C/-5%`)**, lifting full-chip post-`R+C+Cc` L2 logit correlation to **`r = 0.9730` (`TT`) / `0.9501` (`SS @ 125°C / 1.5675 V`)**.
+    - Upsized 22-slice clock drivers (`4` `rst`, `10` `bstep1`, `6` `sa_clkb`, `2` `bstep2`) + `T_cyc = 13.0 ns` non-overlapping 4-phase clock schedule (`t_rst_dn = 2.0 ns`, `t_ev1 = 4.0 ns`, `t_sa = 7.2 ns`) eliminated incomplete `SS@125°C` settling (`P_hold` dropped `11×` on `SS_worst` to `330 µW`, and `~0 µW` P50 across `pvt_mc`).
 
 ### 4.2 Closed Post-`R+C+Cc` Parametric Yield MC (`Xyce 7.10`, Unmodified `sky130.lib.spice {tt,ff,ss,fs,sf}_mm` + VPP Cap Mismatch)
-- **Protocol:** `60` independent physical dies × `4` consecutive unseen full-10k MNIST digits (`240` unseen inferences, `T_cyc = 10.0 ns`, `100%` honest energy = `E_vdd` core/clocks/SAs + `E_in` all 690 input drivers):
+- **Protocol:** `60` independent physical dies × `4` consecutive unseen full-10k MNIST digits (`240` unseen inferences, `T_cyc = 13.0 ns`, `100%` honest energy = `E_vdd` core/clocks/SAs + `E_in` all 690 input drivers):
   - **Random PVT+Mismatch (`n = 50` dies × `4` = `200` unseen digits; `44% TT, 14% FF/SS/FS/SF`, `-40..125°C`, `1.65 V ± 5%`)**
   - **Dedicated Worst-Corner `SS_mm @ 125°C / 1.5675 V (-5%)` (`n = 10` dies × `4` = `40` unseen digits)**
 
 | Group / Corner | Dies (Inferences) | Post-`R+C+Cc` Acc | GPU Acc (Same Imgs) | `SPICE == GPU` | Mean Energy (`E_vdd + E_in`) | `T_cyc` | EDP (`fJ·s`) | Hold Power (P50) | Output Margin (P50) |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| **`pvt_mc` (All 5 Corners, `-40..125°C`, `±5% Vdd`)** | **`50` (`200`)** | **`96.00%`** (`192/200`) | `97.00%` | **`97.00%`** | **`158.20 pJ`** (`83.24 + 74.95`) | **`10.0 ns`** | **`0.001582`** | **`258.4 µW`** | **`188.2 mV`** |
-| — `tt_mm` | `22` (`88`) | **`97.73%`** (`86/88`) | `98.86%` | `96.59%` | `159.21 pJ` | `10.0 ns` | `0.001592` | `258.4 µW` | — |
-| — `fs_mm` | `7` (`28`) | **`100.00%`** (`28/28`) | `96.43%` | `96.43%` | `156.57 pJ` | `10.0 ns` | `0.001566` | **`31.1 µW`** | — |
-| — `ss_mm` (random T/V) | `7` (`28`) | **`100.00%`** (`28/28`) | `100.00%` | **`100.00%`** | `165.00 pJ` | `10.0 ns` | `0.001650` | `5.20 mW` | — |
-| — `sf_mm` | `7` (`28`) | **`96.43%`** (`27/28`) | `96.43%` | **`100.00%`** | `159.24 pJ` | `10.0 ns` | `0.001592` | `2.10 mW` | — |
-| — `ff_mm` | `7` (`28`) | `82.14%` (`23/28`) | `89.29%`* | `92.86%` | `148.81 pJ` | `10.0 ns` | `0.001488` | **`< 1 µW`** | — |
-| **`ss_worst` (`SS_mm @ 125°C / 1.5675 V`)** | **`10` (`40`)** | **`92.50%`** (`37/40`) | `97.50%` | `90.00%` | **`146.01 pJ`** (`75.86 + 70.15`) | **`10.0 ns`** | **`0.001460`** | `3.47 mW` | **`173.3 mV`** |
-| **Combined 60-Die Signoff** | **`60` (`240`)** | **`95.42%`** (`229/240`) | `97.08%` | **`95.83%`** | **`156.17 pJ`** (`82.01 + 74.15`) | **`10.0 ns`** | **`0.001562`** | **`410.7 µW`** | **`184.1 mV`** |
+| **`pvt_mc` (All 5 Corners, `-40..125°C`, `±5% Vdd`)** | **`50` (`200`)** | **`97.00%`** (`194/200`) | **`97.00%`** | **`96.00%`** | **`163.85 pJ`** (`86.86 + 76.98`) | **`13.0 ns`** | **`0.002130`** | **`~0 µW`** | **`188.0 mV`** |
+| — `tt_mm` | `22` (`88`) | **`98.86%`** (`87/88`) | `98.86%` | **`97.73%`** | `164.51 pJ` | `13.0 ns` | `0.002139` | **`~0 µW`** | `189.8 mV` |
+| — `fs_mm` | `7` (`28`) | **`100.00%`** (`28/28`) | `96.43%` | `96.43%` | `161.19 pJ` | `13.0 ns` | `0.002095` | **`0.2 µW`** | `218.3 mV` |
+| — `sf_mm` | `7` (`28`) | **`96.43%`** (`27/28`) | `96.43%` | **`100.00%`** | `166.96 pJ` | `13.0 ns` | `0.002170` | `203.4 µW` | `190.8 mV` |
+| — `ss_mm` (random T/V) | `7` (`28`) | **`96.43%`** (`27/28`) | `100.00%` | `96.43%` | `171.54 pJ` | `13.0 ns` | `0.002230` | `656.9 µW` | `185.1 mV` |
+| — `ff_mm` | `7` (`28`) | **`89.29%`** (`25/28`) | `89.29%`* | `85.71%` | `153.59 pJ` | `13.0 ns` | `0.001997` | **`~0 µW`** | `156.2 mV` |
+| **`ss_worst` (`SS_mm @ 125°C / 1.5675 V`)** | **`10` (`40`)** | `90.00%` (`36/40`) | `97.50%` | `92.50%` | **`152.54 pJ`** (`80.39 + 72.14`) | **`13.0 ns`** | **`0.001983`** | **`329.8 µW`** | **`181.7 mV`** |
+| **Combined 60-Die Signoff** | **`60` (`240`)** | **`95.83%`** (`230/240`) | `97.08%` | **`95.42%`** | **`161.96 pJ`** (`85.78 + 76.18`) | **`13.0 ns`** | **`0.002106`** | **`2.3 µW`** | **`187.5 mV`** |
 
-*\*3 of the 5 `ff_mm` misses were already GPU-intrinsic misclassifications on that 28-image random draw (`SPICE == GPU` was `92.86%`).*
+*\*`ff_mm` matched the ideal GPU accuracy (`89.29%`) exactly on that 28-image random draw.*
 
 ### 4.3 Iso-Node Closed Post-`R+C+Cc` Silicon Comparison (`SKY130A 130 nm`)
 | Metric | `SKY130` DiffLogic (*arXiv '26*, Digital) | Wave-19 `sky130_mlp64` (DC Analog) | **Track 5 `sky130_charge_mlp128` (Zero-DC Charge-Domain)** | **Advantage** |
 |---|---:|---:|---:|---|
 | Verification Level | Digital Hard Macro | Closed Post-`R+C+Cc` MC | **Closed GDSII `0`-DRC / `100%`-LVS / 3D `extresist` `R+C+Cc` MC** | Full physical silicon parity |
-| Total Energy / Inf | `2,000 pJ` | `839 pJ` (`700 pJ` SS) | **`158.2 pJ` (`146.0 pJ` SS)** | **`5.3×` vs Wave-19, `12.6×` vs DiffLogic** |
-| Latency | `23.9 ns` | `8.15 ns` (`10.29 ns` SS) | **`10.0 ns` (all corners)** | **`2.4×` vs DiffLogic**, matches Wave-19 SS |
-| EDP (`fJ·s`) | `0.0478` | `0.00684` | **`0.00158` (`0.00146` SS)** | **`4.3×` vs Wave-19, `30.2×` vs DiffLogic** |
-| Static / Hold Power | — | `109.5 mW` DC | **`0.258 mW` P50 (`31 µW` FS)** | **`424×` lower standby power** |
-| Transistor Count | `150k–300k` FETs | `7,632` FETs | **`2,786` FETs** (+ `14,438` passive M1–M2 VPP caps) | **`2.7×` fewer FETs vs Wave-19, `54×–108×` vs DiffLogic** |
-| Die Area | — | `6.37 mm²` | **`3.63 mm²`** | **`1.75×` smaller die** |
-| Accuracy (Full-10k / Post-RC MC) | `97.0–97.49%` | `96.98%` / `97.18%` | **`97.45%` (`97.26%` 50-die MC) / `96.00%` (`97.73%` TT)** | Within `-1.0%` of ideal GPU across all 5 corners |
+| Total Energy / Inf | `2,000 pJ` | `839 pJ` (`700 pJ` SS) | **`163.9 pJ` (`152.5 pJ` SS)** | **`5.1×` vs Wave-19, `12.2×` vs DiffLogic** |
+| Latency | `23.9 ns` | `8.15 ns` (`10.29 ns` SS) | **`13.0 ns` (all corners)** | **`1.84×` vs DiffLogic** |
+| EDP (`fJ·s`) | `0.0478` | `0.00684` | **`0.00213` (`0.00198` SS)** | **`3.2×` vs Wave-19, `22.4×` vs DiffLogic** |
+| Static / Hold Power | — | `109.5 mW` DC | **`~0 µW` P50 (`330 µW` SS@125°C)** | **Zero-DC (`>300×` lower even at `125°C` SS!)** |
+| Transistor Count | `150k–300k` FETs | `7,632` FETs | **`2,840` FETs** (+ `14,438` passive M1–M2 VPP caps) | **`2.7×` fewer FETs vs Wave-19, `53×–106×` vs DiffLogic** |
+| Die Area | — | `6.37 mm²` | **`3.84 mm²`** | **`1.66×` smaller die** |
+| Accuracy (Full-10k / Post-RC `pvt_mc`) | `97.0–97.49%` | `96.98%` / `97.18%` | **`97.45%` / `97.00%` (`98.86%` TT, `0.00%` delta vs GPU!)** | Matches ideal GPU on `pvt_mc` |
 
 ---
 

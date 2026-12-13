@@ -236,11 +236,11 @@ def smoke_test_xyce(pex_path: Path, ckpt_path: Path, cell_name: str, out_dir: Pa
     assert ports, f"Could not find .subckt {cell_name} in {pex_path}"
     in_ports = [p for p in ports if p.lower().startswith("x") and p[1:].isdigit()]
 
-    # Clean non-overlapping 4-phase clock schedule sized for true 3D extresist RC across TT..SS@125C/-5%!
-    t_cyc = 9.00
-    t_rst_dn = 1.50   # rst_raw falls (after 1.5ns+0.2ns=1.7ns full reset)
-    t_ev1 = 2.90      # 1.40ns non-overlapping guard band -> internal rst 100% OFF before x_i/b1 rise!
-    t_sa = 5.20       # 2.30ns L1 charge-redistribution (covers 2.31pF bstep1 even at SS@125C/-5%!)
+    # Clean non-overlapping 4-phase clock schedule sized for 100% settling even at SS@125C/-5% Vdd!
+    t_cyc = 13.00
+    t_rst_dn = 2.00   # rst_raw falls (after 2.0ns+0.2ns=2.2ns full reset)
+    t_ev1 = 4.00      # 2.00ns non-overlapping guard band -> internal rst = 0.000V even at SS@125C/-5%!
+    t_sa = 7.20       # 3.20ns L1 charge-redistribution -> 2.31pF bstep1 = 100% Vdd even at SS@125C/-5%!
     t_edge = 0.06
     t_end = n_digits * t_cyc
 

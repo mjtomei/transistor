@@ -364,19 +364,23 @@ def build_charge_fullchip(ckpt_path: str, cell_name: str, extresist_tol: float =
 
     for r in range(H):
         yb = round(r * ROW_H, 3)
-        for y_sh in (yb, round(yb + 1.72, 3), round(yb + 8.90, 3)):
+        # Symmetric M3 VSS shields flanking BOTH sides of h1m (0.86) AND h1p (2.58): 0.00, 1.72, 3.44, 8.90!
+        sh_ys = (yb, round(yb + 1.72, 3), round(yb + 3.44, 3), round(yb + 8.90, 3))
+        for y_sh in sh_ys:
             mag.m3_h(0.00, X_L1_RIGHT, y_sh, 0.18)
-        # Tie all 3 M3 VSS shields vertically on METAL4 (NEVER M3 — M3 crosses h1p/h1m!) inside every alley!
+        # Tie all 4 M3 VSS shields vertically on METAL4 inside every alley!
         if r % 2 == 0:
             l1_vss_ys.add(yb)
         for ax in l1_alleys:
             mag.m4_v(ax + 3.00, yb, round(yb + ROW_H, 3), 0.30)
-            for y_sh in (yb, round(yb + 1.72, 3), round(yb + 8.90, 3)):
+            for y_sh in sh_ys:
                 mag.via3(ax + 3.00, y_sh)
             if r % 2 == 0:
                 mag.ptap(ax + 3.00, yb)
-        mag.m3_h(l1_hp_minx[r], X_IF1_HP, yb + 2.58, 0.20)
-        mag.m3_h(l1_hm_minx[r], X_IF1_HM, yb + 0.86, 0.20)
+        # Match exact physical wire length on h1p & h1m for <1% differential capacitance symmetry!
+        x_min_r = min(l1_hp_minx[r], l1_hm_minx[r])
+        mag.m3_h(x_min_r, X_IF1_HP, yb + 2.58, 0.20)
+        mag.m3_h(x_min_r, X_IF1_HM, yb + 0.86, 0.20)
     mag.m3_h(0.00, X_L1_RIGHT, Y_L1_TOP, 0.18)
     for ax in l1_alleys:
         mag.via3(ax + 3.00, Y_L1_TOP)
@@ -502,20 +506,24 @@ def build_charge_fullchip(ckpt_path: str, cell_name: str, extresist_tol: float =
     rst2_place_tcl: list[str] = []
     for k in range(10):
         yb = round(Y_L2_BOT + k * ROW_H, 3)
-        for y_sh in (yb, round(yb + 1.72, 3), round(yb + 8.90, 3)):
+        # Symmetric M3 VSS shields flanking BOTH sides of o2m (0.86) AND o2p (2.58): 0.00, 1.72, 3.44, 8.90!
+        sh_ys = (yb, round(yb + 1.72, 3), round(yb + 3.44, 3), round(yb + 8.90, 3))
+        for y_sh in sh_ys:
             mag.m3_h(0.00, X_L2_RIGHT, y_sh, 0.18)
         if k % 2 == 0:
             l2_vss_ys.add(yb)
         for ax in l2_alleys:
             mag.m4_v(ax + 3.00, yb, round(yb + ROW_H, 3), 0.30)
-            for y_sh in (yb, round(yb + 1.72, 3), round(yb + 8.90, 3)):
+            for y_sh in sh_ys:
                 mag.via3(ax + 3.00, y_sh)
             if k % 2 == 0:
                 mag.ptap(ax + 3.00, yb)
         rst2_place_tcl.append(f"box {X_RST2_LEFT:.3f} {yb:.3f} {X_RST2_LEFT:.3f} {yb:.3f}; getcell charge_rst2_row child 0 0")
         rst2_vss_ys.add(yb)
-        mag.m3_h(l2_op_minx[k], X_RST2_LEFT + 0.50, yb + 2.58, 0.20)
-        mag.m3_h(l2_om_minx[k], X_IF2_OM, yb + 0.86, 0.20)
+        # Match exact physical wire length on o2p & o2m for <1% differential capacitance symmetry!
+        x_min_k = min(l2_op_minx[k], l2_om_minx[k])
+        mag.m3_h(x_min_k, X_RST2_LEFT + 0.50, yb + 2.58, 0.20)
+        mag.m3_h(x_min_k, X_IF2_OM, yb + 0.86, 0.20)
         mag.via3(X_IF2_OM, yb + 0.86); mag.m4_v(X_IF2_OM, yb + 0.86, yb + 1.72, 0.16)
         mag.via3(X_IF2_OM, yb + 1.72); mag.m3_h(X_IF2_OM, X_RST2_LEFT + 0.50, yb + 1.72, 0.20)
         x_p = round(X_RST2_LEFT + 14.80, 3)
@@ -539,12 +547,12 @@ def build_charge_fullchip(ckpt_path: str, cell_name: str, extresist_tol: float =
     X_CB_LEFT = round(X_RST2_LEFT + 24.00, 3)
     X_CB_IN = round(X_CB_LEFT - 1.40, 3)
     X_CB_OUT = round(X_CB_LEFT + 17.40, 3)
-    Y_CB_TOP = round(Y_L2_BOT + 13 * CB_PITCH, 3)
+    Y_CB_TOP = round(Y_L2_BOT + 22 * CB_PITCH, 3)
     clk_specs = [
-        ("rst_raw", "rst",     2, 0, round(X_CB_OUT + 2.20, 3), y_rst_br),
-        ("b1_raw",  "bstep1",  6, 2, round(X_CB_OUT + 4.80, 3), y_b1_br),
-        ("sab_raw", "sa_clkb", 4, 8, round(X_CB_OUT + 7.40, 3), y_sa_br),
-        ("b2_raw",  "bstep2",  1, 12, round(X_CB_OUT + 10.00, 3), y_b2_br),
+        ("rst_raw", "rst",     4, 0,  round(X_CB_OUT + 2.20, 3), y_rst_br),
+        ("b1_raw",  "bstep1",  10, 4, round(X_CB_OUT + 4.80, 3), y_b1_br),
+        ("sab_raw", "sa_clkb", 6, 14, round(X_CB_OUT + 7.40, 3), y_sa_br),
+        ("b2_raw",  "bstep2",  2, 20, round(X_CB_OUT + 10.00, 3), y_b2_br),
     ]
     cb_place_tcl: list[str] = []
     for inp_n, out_n, n_sl, row0, xt, y_br in clk_specs:
@@ -760,7 +768,7 @@ def build_charge_fullchip(ckpt_path: str, cell_name: str, extresist_tol: float =
         "cell_name": cell_name, "vdd": vdd, "hidden": H,
         "n_l1_cols": len(l1_cols), "n_l2_cols": len(l2_cols),
         "n_l1_vpp": n_l1_vpp, "n_l2_vpp": n_l2_vpp, "n_total_vpp": n_l1_vpp + n_l2_vpp,
-        "n_fets": H * 21 + 10 * 2 + 13 * 6,
+        "n_fets": H * 21 + 10 * 2 + 22 * 6,
         "n_used_x": len(used_x1), "n_in_chan_tracks": n_in_trks, "n_q_chan_tracks": n_q_trks,
         "x_chip_right_um": X_CHIP_RIGHT, "y_span_um": round(Y_VDD_BUS_HI - Y_VSS_BUS_LO, 2),
     }
