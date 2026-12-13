@@ -1,0 +1,14 @@
+{
+  "n_fets": 9298,
+  "n_resistors_raw": 57293,
+  "n_resistors_tran": 39374,
+  "n_resistors_dc": 28609,
+  "raw_tot_pF": 172.7918,
+  "compact_caps": 37946,
+  "n_explicit_cc": 8022,
+  "compact_tot_pF": 172.7918,
+  "n_in_ports": 581,
+  "n_out_ports": 10,
+  "n_vdd_mesh_nodes": 5909,
+  "n_vss_mesh_nodes": 1636
+}
