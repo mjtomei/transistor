@@ -22,6 +22,8 @@ import dataclasses
 import json
 import math
 import os
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
 import sys
 import time
 from pathlib import Path
@@ -32,12 +34,7 @@ import torch.nn.functional as F
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tasks.mnist import load_mnist
-from sim.cuda_conv_sim import (
-    CudaConvNet, CudaConvRunner, ConvSpec,
-    set_bsim_lut, set_tclk_blend,
-)
 from sim.ekv import get_pdk
-from run_sota_mnist import eval_full_testset_pvt, _make_anchor_pvt
 
 
 def enforce_foundry_drc(net: CudaConvNet, pdk: str, wu: float, lp_grid: np.ndarray, ln_grid: np.ndarray) -> None:
@@ -574,6 +571,212 @@ def compute_base_voltages(ckpt_paths: list[str], x_train: np.ndarray, pdk: str, 
     return (v_sum / len(ckpt_paths)).astype(np.float32)
 
 
+def run_multivt_training(args: argparse.Namespace) -> None:
+    """Manufacturable Discrete Multi-VT (Level 1 per-layer/polarity & Level 2 per-neuron Gumbel-Softmax STE)
+    Exact-BSIM-LUT PVT-Aware Implicit-Diff Backprop Trainer."""
+    from sim.multivt_bsim import (
+        VT_PDK_SPEC,
+        AnalogMultiVtBsimMlp,
+        build_multivt_corners,
+        eval_multivt_ckpt_exact,
+        export_multivt_checkpoint,
+        parse_inv_vt_spec,
+        parse_layer_vt_list,
+    )
+
+    assert args.tech in VT_PDK_SPEC, f"Multi-VT supported for {list(VT_PDK_SPEC.keys())}, got {args.tech}"
+    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
+
+    spec = VT_PDK_SPEC[args.tech]
+    n_layers = len(args.dims) - 1
+    default_vt = "lvt" if args.tech == "sky130" else "rvt"
+
+    inv_vt_str = args.inv_vt if args.inv_vt else default_vt
+    inv_vts = parse_inv_vt_spec(inv_vt_str, n_layers, args.tech)
+
+    if args.vt_mode == "layer":
+        syn_n = parse_layer_vt_list(args.syn_vt_n or default_vt, n_layers, spec["n_vts"], args.tech, is_n=True)
+        syn_p = parse_layer_vt_list(args.syn_vt_p or default_vt, n_layers, spec["p_vts"], args.tech, is_n=False)
+        n_vts = sorted(set(syn_n))
+        p_vts = sorted(set(syn_p))
+        pair_vts = [(f"{n_vts[0]}_{p_vts[0]}", n_vts[0], p_vts[0])]
+    else:
+        syn_n, syn_p = None, None
+        if args.vt_choices:
+            chosen = [c.strip().lower() for c in args.vt_choices]
+            pair_vts = [pt for pt in spec["pair_vts"] if pt[0] in chosen]
+            n_vts = [v for v in spec["n_vts"] if v in chosen or any(pt[1] == v for pt in pair_vts)]
+            p_vts = [v for v in spec["p_vts"] if v in chosen or any(pt[2] == v for pt in pair_vts)]
+        else:
+            pair_vts = list(spec["pair_vts"])
+            n_vts = list(spec["n_vts"])
+            p_vts = list(spec["p_vts"])
+        assert len(n_vts) >= 1 and len(p_vts) >= 1 and len(pair_vts) >= 1
+
+    ds = load_mnist(28)
+    cm_tt, corner_pool, _ = build_multivt_corners(
+        args.tech, args.vdd, inv_vts, n_vts, p_vts, device,
+        l_syn_n_um=args.l_syn_n, l_syn_p_um=args.l_syn_p,
+    )
+    wu = cm_tt[0].wu
+    w_max = float(args.w_max_mult * wu)
+    w_min_eff = float(0.80 * wu)
+
+    X_tr = torch.tensor((ds.x_train * args.vdd).astype(np.float32), device=device)
+    y_tr = torch.tensor(ds.y_train.astype(np.int64), device=device)
+    X_te = torch.tensor((ds.x_test * args.vdd).astype(np.float32), device=device)
+    y_te = torch.tensor(ds.y_test.astype(np.int64), device=device)
+
+    mlp = AnalogMultiVtBsimMlp(
+        args.dims, args.keep, w_max=w_max, w_min_eff=w_min_eff,
+        pdk=args.tech, vdd_nom=args.vdd, vt_mode=args.vt_mode,
+        n_vts=n_vts, p_vts=p_vts, pair_vts=pair_vts,
+        fixed_syn_vt_n=syn_n, fixed_syn_vt_p=syn_p, seed=args.seed,
+    ).to(device)
+    mlp.to_device_buffers(device)
+
+    vt_params = list(mlp.vt_logits_pair.parameters()) + list(mlp.vt_logits_p.parameters()) + list(mlp.vt_logits_n.parameters())
+    vt_param_ids = {id(p) for p in vt_params}
+    base_params = [p for p in mlp.parameters() if id(p) not in vt_param_ids]
+    param_groups = [{"params": base_params, "lr": args.lr}]
+    if vt_params:
+        param_groups.append({"params": vt_params, "lr": args.lr * args.vt_lr_mult})
+    opt = torch.optim.Adam(param_groups)
+
+    N = len(X_tr)
+    noise_v = 0.015 * args.vdd / 0.70
+    logit_scale = 15.0
+
+    inv_desc = ",".join(f"{vn}:{vp}" for vn, vp in inv_vts)
+    print(
+        f"\n=== [TRACK-8 MULTI-VT GPU BSIM BACKPROP] {args.out_tag} | {args.tech.upper()}@{args.vdd:.2f}V | "
+        f"mode={args.vt_mode} inv=[{inv_desc}] n_vts={n_vts} p_vts={p_vts} | "
+        f"L_syn_n={cm_tt[0].l_syn_n_vals} L_syn_p={cm_tt[0].l_syn_p_vals} | "
+        f"dims={args.dims} keep={args.keep} ew={args.energy_weight} dw={args.delay_weight} ===",
+        flush=True,
+    )
+    t0 = time.perf_counter()
+    p1, p2, p3 = max(3, args.epochs // 5), max(6, (2 * args.epochs) // 5), max(9, (3 * args.epochs) // 5)
+    qat_start = max(p3 + 2, int(round(0.70 * args.epochs)))
+
+    for ep in range(1, args.epochs + 1):
+        lr_mult_cos = 0.04 + 0.96 * 0.5 * (1.0 + math.cos(math.pi * (ep - 1) / args.epochs))
+        opt.param_groups[0]["lr"] = args.lr * lr_mult_cos
+        if len(opt.param_groups) > 1:
+            opt.param_groups[1]["lr"] = args.lr * args.vt_lr_mult * lr_mult_cos
+
+        if ep == p1:
+            mlp.apply_pruning([min(1.0, kf * 2.5) for kf in args.keep])
+        elif ep == p2:
+            mlp.apply_pruning([min(1.0, kf * 1.5) for kf in args.keep])
+        elif ep == p3:
+            mlp.apply_pruning(args.keep)
+        use_qat = (not args.no_qat) and (ep >= qat_start)
+
+        # Gumbel-Softmax temperature annealing -> hard STE -> deterministic discrete QAT
+        frac = min(1.0, max(0.0, (ep - 1) / max(1, qat_start - 1)))
+        vt_tau = args.vt_tau_start * ((args.vt_tau_end / max(args.vt_tau_start, 1e-3)) ** frac)
+        vt_hard = (ep > p2) or (args.vt_mode == "layer")
+        vt_gumbel = (args.vt_mode != "layer") and (ep < qat_start)
+
+        ramp = min(1.0, max(0.0, (ep - 2) / 6.0))
+        ew_cur = args.energy_weight * ramp
+        dw_cur = args.delay_weight * ramp
+
+        perm = torch.randperm(N, device=device)
+        for s0 in range(0, N - args.batch_size + 1, args.batch_size):
+            idx = perm[s0 : s0 + args.batch_size]
+            cm_l = corner_pool[int(np.random.randint(0, len(corner_pool)))]
+            vdd_c = cm_l[0].vdd
+            xb = X_tr[idx] * (vdd_c / args.vdd)
+            if args.affine_aug and np.random.random() < 0.75:
+                xb = random_affine_batch_torch(xb)
+            yb = y_tr[idx]
+
+            opt.zero_grad()
+            vo, p_tot, d_tot, e_tot = mlp(
+                xb, cm_l, noise_v=noise_v, quantize_ste=use_qat,
+                vt_tau=vt_tau, vt_hard=vt_hard, vt_gumbel=vt_gumbel,
+            )
+            logits = (vo / vdd_c - 0.5) * logit_scale
+            loss = F.cross_entropy(logits, yb)
+            if ew_cur > 0.0:
+                loss = loss + ew_cur * torch.log(e_tot * 1e12 + 1e-6)
+            if dw_cur > 0.0:
+                loss = loss + dw_cur * torch.log(d_tot * 1e9 + 1e-6)
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(mlp.parameters(), 5.0)
+            opt.step()
+            mlp.clamp_params()
+
+        if ep in (1, p2, p3, qat_start, args.epochs):
+            with torch.no_grad():
+                accs = []
+                for tag_c, cm_e in [("TT", corner_pool[0]), ("FF", corner_pool[3]), ("SS", corner_pool[4]), ("FS", corner_pool[5]), ("SF", corner_pool[6])]:
+                    hits = 0
+                    vdd_e = cm_e[0].vdd
+                    for s0 in range(0, len(X_te), 2000):
+                        v_o, _, _, _ = mlp(
+                            X_te[s0 : s0 + 2000] * (vdd_e / args.vdd), cm_e, noise_v=0.0,
+                            quantize_ste=use_qat, vt_tau=0.2, vt_hard=True, vt_gumbel=False,
+                        )
+                        hits += int((v_o.argmax(dim=1) == y_te[s0 : s0 + 2000]).sum().item())
+                    accs.append(f"{tag_c}={hits/len(X_te)*100:.2f}%")
+                _, pt0, dt0, et0 = mlp(X_te[:500], corner_pool[0], noise_v=0.0, quantize_ste=use_qat, vt_tau=0.2, vt_hard=True, vt_gumbel=False)
+                im_str = ",".join(f"{float(v):.2f}" for v in torch.exp(mlp.log_inv_mult).cpu().numpy())
+                dv = mlp.get_discrete_neuron_vts()
+                vt_str = " ".join(
+                    f"L{li}(N:{ {v: dv[li][0].count(v) for v in sorted(set(dv[li][0]))} },P:{ {v: dv[li][1].count(v) for v in sorted(set(dv[li][1]))} })"
+                    for li in range(n_layers)
+                )
+                print(
+                    f"  ep {ep:2d}/{args.epochs} ({time.perf_counter()-t0:5.1f}s){' [QAT]' if use_qat else ''} | {' '.join(accs)} | "
+                    f"P~{float(pt0)*1e3:.2f}mW E~{float(et0)*1e9:.3f}nJ D~{float(dt0)*1e9:.2f}ns inv=[{im_str}] | {vt_str}",
+                    flush=True,
+                )
+
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    ckpt_path = out_dir / f"{args.out_tag}.npz"
+    exp_meta = export_multivt_checkpoint(
+        mlp, cm_tt, args.tech, args.vdd, ckpt_path,
+        extra_meta={"energy_weight": float(args.energy_weight), "delay_weight": float(args.delay_weight)},
+    )
+
+    ev = eval_multivt_ckpt_exact(ckpt_path, ds.x_test, ds.y_test, device=device, n_mc=args.test_corners, seed=99999)
+    tt = ev["tt_27C"]
+    mc = ev["mc_10k_pvt"]
+    ext = ev["extreme_corners_10k"]
+
+    summary = {
+        "tag": args.out_tag, "tech": args.tech, "vdd_nom": args.vdd,
+        "dims": args.dims, "keep": args.keep,
+        "vt_mode": args.vt_mode,
+        "inv_vt_n": exp_meta["inv_vt_n"], "inv_vt_p": exp_meta["inv_vt_p"],
+        "vt_counts": exp_meta["vt_counts"],
+        "w_max_mult": float(args.w_max_mult), "qat": not args.no_qat,
+        "energy_weight": args.energy_weight, "delay_weight": args.delay_weight,
+        "inv_mults": [float(v) for v in torch.exp(mlp.log_inv_mult).detach().cpu().numpy()],
+        "n_params_active": exp_meta["n_params_active"],
+        "n_physical_mosfets": exp_meta["n_physical_mosfets"],
+        "tt_27C": tt,
+        "mc_10k_pvt": mc,
+        "extreme_corners_10k": ext,
+        "wall_sec": time.perf_counter() - t0,
+    }
+    (out_dir / f"{args.out_tag}.json").write_text(json.dumps(summary, indent=2))
+    print(
+        f"  [VERIFIED EXACT-2D-LUT] {args.out_tag} ({exp_meta['n_physical_mosfets']:,} FETs) | "
+        f"TT={tt['acc']:.2f}% MC={mc['mean_acc']:.2f}% (P05={mc['p05_acc']:.2f}% W={mc['worst_acc']:.2f}%) | "
+        f"SS125={ext['ss_125C_09v']['acc']:.2f}% FF40={ext['ff_m40C_11v']['acc']:.2f}% FS40={ext['fs_m40C_09v']['acc']:.2f}% SF125={ext['sf_125C_09v']['acc']:.2f}% | "
+        f"TT: P={tt['power_mW']:.2f}mW D={tt['delay_ns']:.2f}ns E={tt['energy_pJ']:.1f}pJ EDP={tt['edp_fJs']:.5f} fJ*s | "
+        f"MC: E={mc['energy_pJ']:.1f}pJ D={mc['delay_ns']:.2f}ns EDP={mc['edp_fJs']:.5f} fJ*s | {time.perf_counter()-t0:.1f}s",
+        flush=True,
+    )
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--tech", choices=["asap7", "ptm65", "sky130"], required=True)
@@ -599,9 +802,25 @@ def main() -> None:
     ap.add_argument("--test-corners", type=int, default=20)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--out-tag", type=str, required=True)
+    # Manufacturable Multi-VT synthesis options (default --vt-mode single = exact Wave-19 behavior)
+    ap.add_argument("--vt-mode", choices=["single", "layer", "neuron", "neuron_np"], default="single")
+    ap.add_argument("--inv-vt", type=str, default=None, help="Per-layer inverter VT, e.g. 'lvt', 'lvt:rvt', or 'slvt,lvt'")
+    ap.add_argument("--syn-vt-n", type=str, default=None, help="Level-1 per-layer NMOS synapse VT, e.g. 'rvt' or 'rvt,lvt'")
+    ap.add_argument("--syn-vt-p", type=str, default=None, help="Level-1 per-layer PMOS synapse VT, e.g. 'hvt' or 'hvt,rvt'")
+    ap.add_argument("--vt-choices", type=str, nargs="*", default=None, help="Allowed VT flavors for Level-2 per-neuron search")
+    ap.add_argument("--vt-tau-start", type=float, default=1.5)
+    ap.add_argument("--vt-tau-end", type=float, default=0.25)
+    ap.add_argument("--vt-lr-mult", type=float, default=3.0)
+    ap.add_argument("--out-dir", type=str, default="results")
     args = ap.parse_args()
 
     assert len(args.keep) == len(args.dims) - 1, "keep length must equal n_layers"
+    if args.vt_mode != "single":
+        run_multivt_training(args)
+        return
+    global CudaConvNet, CudaConvRunner, ConvSpec, set_bsim_lut, set_tclk_blend, eval_full_testset_pvt, _make_anchor_pvt
+    from sim.cuda_conv_sim import CudaConvNet, CudaConvRunner, ConvSpec, set_bsim_lut, set_tclk_blend
+    from run_sota_mnist import eval_full_testset_pvt, _make_anchor_pvt
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)

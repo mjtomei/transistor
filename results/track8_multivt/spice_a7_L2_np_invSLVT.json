@@ -1,0 +1,68 @@
+{
+  "name": "t8_a7_L2_np_invSLVT",
+  "pdk": "asap7",
+  "vdd_nom": 0.7,
+  "n_fets": 7758,
+  "inv_vt_n": [
+    "slvt",
+    "slvt"
+  ],
+  "inv_vt_p": [
+    "slvt",
+    "slvt"
+  ],
+  "dc_corners": {
+    "ss_125C_09v": {
+      "tag": "dc_ss_125C_09v",
+      "corner": "ss",
+      "temp_c": 125.0,
+      "vdd": 0.63,
+      "acc": 100.0,
+      "power_mW": 20.036913233399996,
+      "wall_s": 242.95388108794577
+    },
+    "tt_27C": {
+      "tag": "dc_tt_27C",
+      "corner": "tt",
+      "temp_c": 27.0,
+      "vdd": 0.7,
+      "acc": 100.0,
+      "power_mW": 38.086387961999996,
+      "wall_s": 261.98432779998984
+    },
+    "ff_m40C_11v": {
+      "tag": "dc_ff_m40C_11v",
+      "corner": "ff",
+      "temp_c": -40.0,
+      "vdd": 0.77,
+      "acc": 100.0,
+      "power_mW": 71.2934232318,
+      "wall_s": 354.93841181101743
+    }
+  },
+  "tran_tt": {
+    "n_digits": 4,
+    "acc": 100.0,
+    "t95_mean_ns": 0.0528125,
+    "t95_max_ns": 0.0621875,
+    "e_t95_mean_pJ": 2.2411484101496875,
+    "edp_mean_fJs": 1.1703984801384187e-07,
+    "p_dc_mean_mW": 37.42938941
+  },
+  "tran_ss": {
+    "n_digits": 4,
+    "acc": 100.0,
+    "t95_mean_ns": 0.0755,
+    "t95_max_ns": 0.0905,
+    "e_t95_mean_pJ": 1.6909819622388,
+    "edp_mean_fJs": 1.263799204867269e-07,
+    "p_dc_mean_mW": 19.436261418
+  },
+  "mc_pvt": {
+    "n_dies": 0,
+    "n_imgs_per_die": 20,
+    "mean_acc": 0.0,
+    "min_acc": 0.0,
+    "mean_power_mW": 0.0
+  }
+}

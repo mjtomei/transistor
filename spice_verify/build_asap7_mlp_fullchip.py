@@ -28,6 +28,9 @@ from pathlib import Path
 import numpy as np
 
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+
+
 def run_self_in_docker(argv: list[str]) -> None:
     cmd_args = " ".join(f'"{a}"' for a in argv)
     cmd = (
@@ -37,7 +40,7 @@ def run_self_in_docker(argv: list[str]) -> None:
     r = subprocess.run(
         [
             "docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",
-            "-v", "/home/matt/transistor:/work",
+            "-v", f"{REPO_ROOT}:/work",
             "-w", "/work",
             "hpretl/iic-osic-tools:latest", "--skip", "bash", "-lc",
             f"HOME=/tmp {cmd}",
@@ -142,6 +145,8 @@ def extract_asap7_spec(ckpt_path: str) -> dict:
         l_s = min(legal, key=lambda x: abs(x - l_nm))
         return nfin, l_s
 
+    inv_vt_n = [str(x) for x in ck["inv_vt_n"].tolist()] if "inv_vt_n" in ck else ["rvt", "rvt"]
+    inv_vt_p = [str(x) for x in ck["inv_vt_p"].tolist()] if "inv_vt_p" in ck else ["rvt", "rvt"]
     layers = []
     off = 0
     for li in range(2):
@@ -154,6 +159,8 @@ def extract_asap7_spec(ckpt_path: str) -> dict:
 
         inv_pf, inv_pl = to_fins_l(float(w_all[inv_off]), float(l_all[inv_off]))
         inv_nf, inv_nl = to_fins_l(float(w_all[inv_off + 1]), float(l_all[inv_off + 1]))
+        nr_vt_n = [str(x) for x in ck[f"neuron_vt_n_l{li}"].tolist()] if f"neuron_vt_n_l{li}" in ck else ["rvt"] * cout
+        nr_vt_p = [str(x) for x in ck[f"neuron_vt_p_l{li}"].tolist()] if f"neuron_vt_p_l{li}" in ck else ["rvt"] * cout
         neurons = []
         used_p_in: set[int] = set()
         used_n_in: set[int] = set()
@@ -175,9 +182,10 @@ def extract_asap7_spec(ckpt_path: str) -> dict:
             bn = base + 2 * din + 1
             bp_fl = to_fins_l(float(w_all[bp]), float(l_all[bp])) if act[bp] else None
             bn_fl = to_fins_l(float(w_all[bn]), float(l_all[bn])) if act[bn] else None
-            neurons.append({"co": co, "pmos": pmos, "nmos": nmos, "bp": bp_fl, "bn": bn_fl})
+            neurons.append({"co": co, "vt_n": nr_vt_n[co], "vt_p": nr_vt_p[co], "pmos": pmos, "nmos": nmos, "bp": bp_fl, "bn": bn_fl})
         layers.append({
             "li": li, "din": din, "cout": cout,
+            "inv_vt_n": inv_vt_n[li], "inv_vt_p": inv_vt_p[li],
             "inv_pf": inv_pf, "inv_pl": inv_pl, "inv_nf": inv_nf, "inv_nl": inv_nl,
             "used_p_in": sorted(used_p_in), "used_n_in": sorted(used_n_in),
             "neurons": neurons,
@@ -204,8 +212,8 @@ class ASAP7Builder:
     def label_nm(self, layer: int, text: str, x: int, y: int) -> None:
         self.c.label(layer, text, x / 1000.0, y / 1000.0)
 
-    def draw_mos_nm(self, x: int, y: int, kind: str, nfin: int, nf: int, l_nm: int = 20, strap: bool = True, tap: bool = False) -> None:
-        self.gen.draw_mos(self.par, self.c.at(x / 1000.0, y / 1000.0), kind, "rvt", nfin, nf, strap=strap, tap=tap, l=l_nm)
+    def draw_mos_nm(self, x: int, y: int, kind: str, nfin: int, nf: int, l_nm: int = 20, strap: bool = True, tap: bool = False, vt: str = "rvt") -> None:
+        self.gen.draw_mos(self.par, self.c.at(x / 1000.0, y / 1000.0), kind, vt, nfin, nf, strap=strap, tap=tap, l=l_nm)
 
     # Strict unidirectional metal & via helpers (all coords in integer nm!)
     def m1_v(self, x: int, y1: int, y2: int) -> None:
@@ -409,6 +417,7 @@ def build_asap7_chip(
         y_gate_m4: int | None,
         x_m5_trk: int | None,
         y_bias_m4: int | None = None,
+        vt: str = "rvt",
     ) -> None:
         """Place 1 (or 2 abutted for prime>12) FinFET(s) and wire S->y_src_m4, D->y_drn_m4, G->M5/bias."""
         parts = decompose_fins(fins)
@@ -418,7 +427,7 @@ def build_asap7_chip(
         m3_g_x = cur_x + 150
         prev_bar_right = cur_x + 72
         for pi, (nfin, nf) in enumerate(parts):
-            B.draw_mos_nm(cur_x, y_mos, kind, nfin, nf, l_nm=l_nm, strap=True)
+            B.draw_mos_nm(cur_x, y_mos, kind, nfin, nf, l_nm=l_nm, strap=True, vt=vt)
             top = 27 * (nfin + 1)
             bar_right = cur_x + 42 + 54 * nf + 30
             if pi == 0:
@@ -545,8 +554,8 @@ def build_asap7_chip(
 
                 # Local M4 drain jumper at y_out_m4 connecting NMOS drain & PMOS drain -> V4 -> xo_m5
                 # Place NMOS & PMOS with drain to y_out_m4, gate to xi_m5 (via y_gn and y_gp!)
-                place_fet_unit(x_fet, y_n, "n", L["inv_nf"], L["inv_nl"], y_vss, y_out_m4, y_gn, xi_m5)
-                place_fet_unit(x_fet, y_p, "p", L["inv_pf"], L["inv_pl"], y_vdd, y_out_m4, y_gp, xi_m5)
+                place_fet_unit(x_fet, y_n, "n", L["inv_nf"], L["inv_nl"], y_vss, y_out_m4, y_gn, xi_m5, vt=L["inv_vt_n"])
+                place_fet_unit(x_fet, y_p, "p", L["inv_pf"], L["inv_pl"], y_vdd, y_out_m4, y_gp, xi_m5, vt=L["inv_vt_p"])
                 # Join NMOS & PMOS gate M4 jumpers onto xi_m5!
                 B.m5_v(xi_m5, y_gn - 24, y_gp + 48)
                 # Join drain M4 bar to xo_m5!
@@ -561,10 +570,10 @@ def build_asap7_chip(
 
                 for nfin, nf in decompose_fins(L["inv_pf"]):
                     dev_idx += 1
-                    sch_devs.append(f"X{dev_idx} {inb_pfx}{f} {in_pfx}{f} vdd vdd pmos_rvt l={L['inv_pl']}n nfin={nfin*nf}")
+                    sch_devs.append(f"X{dev_idx} {inb_pfx}{f} {in_pfx}{f} vdd vdd pmos_{L['inv_vt_p']} l={L['inv_pl']}n nfin={nfin*nf}")
                 for nfin, nf in decompose_fins(L["inv_nf"]):
                     dev_idx += 1
-                    sch_devs.append(f"X{dev_idx} {inb_pfx}{f} {in_pfx}{f} vss vss nmos_rvt l={L['inv_nl']}n nfin={nfin*nf}")
+                    sch_devs.append(f"X{dev_idx} {inb_pfx}{f} {in_pfx}{f} vss vss nmos_{L['inv_vt_n']} l={L['inv_nl']}n nfin={nfin*nf}")
 
             y_cur = ceil_grid(y_vdd + 360, 216)
 
@@ -644,39 +653,40 @@ def build_asap7_chip(
                     B.strap_m4_to_wide_m6(col_x_left(ci), y_vout, y_vout_m6, W_M6_SIG)
                     B.strap_m4_to_wide_m6(col_x_left(ci), y_vdd, y_vdd_m6, W_M6_PWR)
 
+            vtn, vtp = nr["vt_n"], nr["vt_p"]
             for d in nr["nmos"]:
                 f = d["f"]
                 ci, _ = n_map[f]
                 x_fet = col_x_left(ci) + 216
-                place_fet_unit(x_fet, y_n, "n", d["fins"], d["l_nm"], y_vss, y_vout, y_gn, x_trk_n[f])
+                place_fet_unit(x_fet, y_n, "n", d["fins"], d["l_nm"], y_vss, y_vout, y_gn, x_trk_n[f], vt=vtn)
                 n_m5_ymax[f] = max(n_m5_ymax.get(f, y_gn), y_gn)
                 for nfin, nf in decompose_fins(d["fins"]):
                     dev_idx += 1
-                    sch_devs.append(f"X{dev_idx} {out_pfx}{co} {in_pfx}{f} vss vss nmos_rvt l={d['l_nm']}n nfin={nfin*nf}")
+                    sch_devs.append(f"X{dev_idx} {out_pfx}{co} {in_pfx}{f} vss vss nmos_{vtn} l={d['l_nm']}n nfin={nfin*nf}")
 
             for d in nr["pmos"]:
                 f = d["f"]
                 ci, _ = p_map[f]
                 x_fet = col_x_left(ci) + 216
-                place_fet_unit(x_fet, y_p, "p", d["fins"], d["l_nm"], y_vdd, y_vout, y_gp, x_trk_p[f])
+                place_fet_unit(x_fet, y_p, "p", d["fins"], d["l_nm"], y_vdd, y_vout, y_gp, x_trk_p[f], vt=vtp)
                 p_m5_ymax[f] = max(p_m5_ymax.get(f, y_gp), y_gp)
                 for nfin, nf in decompose_fins(d["fins"]):
                     dev_idx += 1
-                    sch_devs.append(f"X{dev_idx} {out_pfx}{co} {inb_pfx}{f} vdd vdd pmos_rvt l={d['l_nm']}n nfin={nfin*nf}")
+                    sch_devs.append(f"X{dev_idx} {out_pfx}{co} {inb_pfx}{f} vdd vdd pmos_{vtp} l={d['l_nm']}n nfin={nfin*nf}")
 
             if nr["bn"]:
                 x_bn = col_x_left(bias_col_n) + 216
-                place_fet_unit(x_bn, y_n, "n", nr["bn"][0], nr["bn"][1], y_vss, y_vout, None, None, y_bias_m4=y_vdd)
+                place_fet_unit(x_bn, y_n, "n", nr["bn"][0], nr["bn"][1], y_vss, y_vout, None, None, y_bias_m4=y_vdd, vt=vtn)
                 for nfin, nf in decompose_fins(nr["bn"][0]):
                     dev_idx += 1
-                    sch_devs.append(f"X{dev_idx} {out_pfx}{co} vdd vss vss nmos_rvt l={nr['bn'][1]}n nfin={nfin*nf}")
+                    sch_devs.append(f"X{dev_idx} {out_pfx}{co} vdd vss vss nmos_{vtn} l={nr['bn'][1]}n nfin={nfin*nf}")
 
             if nr["bp"]:
                 x_bp = col_x_left(bias_col_p) + 216
-                place_fet_unit(x_bp, y_p, "p", nr["bp"][0], nr["bp"][1], y_vdd, y_vout, None, None, y_bias_m4=y_vss)
+                place_fet_unit(x_bp, y_p, "p", nr["bp"][0], nr["bp"][1], y_vdd, y_vout, None, None, y_bias_m4=y_vss, vt=vtp)
                 for nfin, nf in decompose_fins(nr["bp"][0]):
                     dev_idx += 1
-                    sch_devs.append(f"X{dev_idx} {out_pfx}{co} vss vdd vdd pmos_rvt l={nr['bp'][1]}n nfin={nfin*nf}")
+                    sch_devs.append(f"X{dev_idx} {out_pfx}{co} vss vdd vdd pmos_{vtp} l={nr['bp'][1]}n nfin={nfin*nf}")
 
             if add_out_ports:
                 B.label_nm(L_M6, f"{out_pfx}{co}", ceil_grid(x_right, 32) - 64, y_vout_m6 + W_M6_SIG // 2)
@@ -880,7 +890,7 @@ def main() -> None:
     ap.add_argument("--skip-drc", action="store_true")
     args = ap.parse_args()
 
-    out_dir = Path(args.out_dir)
+    out_dir = Path(args.out_dir).resolve()
     spec = extract_asap7_spec(args.ckpt)
     cname = args.cell_name or f"asap7_mlp{spec['dims'][1]}_chip"
     if args.layer1_only and not cname.endswith("_l1"):
