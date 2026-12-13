@@ -95,6 +95,10 @@ class _ConvLayerDesc(ctypes.Structure):
         ("stub_um", ctypes.c_float), ("inv_wire_um", ctypes.c_float),
         ("out_wire_um", ctypes.c_float), ("inv_load_cap", ctypes.c_float),
         ("out_load_cap", ctypes.c_float),
+        ("c_inv_wire_f", ctypes.c_float), ("r_inv_wire_ohm", ctypes.c_float),
+        ("c_out_wire_f", ctypes.c_float), ("r_out_rail_ohm", ctypes.c_float),
+        ("c_bridge_f", ctypes.c_float), ("r_bridge_ohm", ctypes.c_float),
+        ("r_pdn_vdd_ohm", ctypes.c_float), ("r_pdn_vss_ohm", ctypes.c_float),
     ]
 
 
@@ -226,6 +230,16 @@ def _get_lib():
     if hasattr(lib, "cuda_conv_set_tclk_blend"):
         lib.cuda_conv_set_tclk_blend.argtypes = [ctypes.c_float]
         lib.cuda_conv_set_tclk_blend.restype = None
+
+    if hasattr(lib, "cuda_conv_set_layout_rc"):
+        lib.cuda_conv_set_layout_rc.argtypes = [
+            ctypes.c_int, ctypes.c_int, ctypes.c_float, ctypes.c_float,
+        ]
+        lib.cuda_conv_set_layout_rc.restype = None
+
+    if hasattr(lib, "cuda_conv_get_ir_drop"):
+        lib.cuda_conv_get_ir_drop.argtypes = [ctypes.c_void_p, c_f32_p, c_f32_p]
+        lib.cuda_conv_get_ir_drop.restype = None
 
     lib.cuda_conv_destroy.argtypes = [ctypes.c_void_p]
     lib.cuda_conv_destroy.restype = None
@@ -410,6 +424,23 @@ def set_tclk_blend(alpha: float = 0.0) -> None:
     lib = _get_lib()
     if hasattr(lib, "cuda_conv_set_tclk_blend"):
         lib.cuda_conv_set_tclk_blend(ctypes.c_float(float(alpha)))
+
+
+def set_layout_rc(
+    enabled: bool = True,
+    pdn_ir_enabled: bool = True,
+    r_pdn_vdd_max: float = 0.0,
+    r_pdn_vss_max: float = 0.0,
+) -> None:
+    """Enable/disable exact packed-column layout Elmore RC + 4-pole RSS + PDN IR-drop physics in CUDA."""
+    lib = _get_lib()
+    if hasattr(lib, "cuda_conv_set_layout_rc"):
+        lib.cuda_conv_set_layout_rc(
+            ctypes.c_int(1 if enabled else 0),
+            ctypes.c_int(1 if pdn_ir_enabled else 0),
+            ctypes.c_float(float(r_pdn_vdd_max)),
+            ctypes.c_float(float(r_pdn_vss_max)),
+        )
 
 
 def disable_bsim_lut(sigma_sim_v: float = 0.0, t_settle_mult: float = 2.995732) -> None:
@@ -706,6 +737,60 @@ class CudaConvNet:
                 total_wire_um += sk_w * n_in0
 
         return total_wire_um
+
+    def apply_layout_parasitics(self, enable_ir: bool = True, layout_style: str = "standard"):
+        """Populate exact packed-column layout RC + PDN resistances from sim/layout_parasitics.py!
+
+        Works for any dense MLP (all layers h_out==1 and w_out==1). Returns the ChipLayoutParasitics
+        object and configures `set_layout_rc(...)` on the CUDA backend.
+        """
+        from .layout_parasitics import compute_mlp_layout_parasitics
+
+        if not all(d.h_out == 1 and d.w_out == 1 for d in self.descs):
+            return None
+        w_eff = self._eff_w()
+        dims = [int(self.descs[0].fan_in)] + [int(d.c_out) for d in self.descs]
+        wp_l, wn_l, bp_l, bn_l, inv_wp, inv_wn = [], [], [], [], [], []
+        for d in self.descs:
+            sp = 2 * d.fan_in + 2
+            inv_wp.append(float(w_eff[d.inv_param_off]))
+            inv_wn.append(float(w_eff[d.inv_param_off + 1]))
+            wp = np.zeros((d.fan_in, d.c_out), dtype=np.float64)
+            wn = np.zeros((d.fan_in, d.c_out), dtype=np.float64)
+            bp = np.zeros(d.c_out, dtype=np.float64)
+            bn = np.zeros(d.c_out, dtype=np.float64)
+            for co in range(d.c_out):
+                base = d.xbar_param_off + co * sp
+                act_s = self.active[base : base + 2 * d.fan_in]
+                w_s = w_eff[base : base + 2 * d.fan_in]
+                wp[:, co] = w_s[0::2] * act_s[0::2]
+                wn[:, co] = w_s[1::2] * act_s[1::2]
+                bp[co] = w_eff[base + 2 * d.fan_in] if self.active[base + 2 * d.fan_in] else 0.0
+                bn[co] = w_eff[base + 2 * d.fan_in + 1] if self.active[base + 2 * d.fan_in + 1] else 0.0
+            wp_l.append(wp); wn_l.append(wn); bp_l.append(bp); bn_l.append(bn)
+
+        lp = compute_mlp_layout_parasitics(
+            self.tech.pdk_name, dims, wp_l, wn_l, inv_wp, inv_wn, bp_l, bn_l,
+            layout_style=layout_style,
+        )
+        for li, (d, lrc) in enumerate(zip(self.descs, lp.layers)):
+            d.c_inv_wire_f = float(lrc.c_inv_wire_f)
+            d.r_inv_wire_ohm = float(lrc.r_inv_wire_ohm)
+            d.c_out_wire_f = float(lrc.c_out_wire_f)
+            d.r_out_rail_ohm = float(lrc.r_out_elmore_ohm)
+            d.c_bridge_f = float(lrc.c_bridge_f)
+            d.r_bridge_ohm = float(lrc.r_bridge_ohm)
+            d.r_pdn_vdd_ohm = float(lp.layer_r_vdd_avg[li]) if enable_ir else 0.0
+            d.r_pdn_vss_ohm = float(lp.layer_r_vss_avg[li]) if enable_ir else 0.0
+            d.inv_wire_um = float(lrc.inv_wire_um)
+            d.out_wire_um = float(lrc.out_wire_um)
+        set_layout_rc(
+            enabled=True,
+            pdn_ir_enabled=enable_ir,
+            r_pdn_vdd_max=lp.r_vdd_chip_max if enable_ir else 0.0,
+            r_pdn_vss_max=lp.r_vss_chip_max if enable_ir else 0.0,
+        )
+        return lp
 
     def load_skip_from_dense784(self, ckpt_path: str, soften_branch_readout: bool = True) -> None:
         """Warm-start KCL residual skip directly from a converged dense784 checkpoint!"""
@@ -1550,9 +1635,16 @@ class CudaConvRunner:
             _pf32(ce), _pf32(std), _pf32(acc), _pf32(wacc),
             _pf32(conv), _pf32(en), _pf32(pw), _pf32(dl),
         )
+        ir_vdd_mv = ctypes.c_float(0.0)
+        ir_vss_mv = ctypes.c_float(0.0)
+        if hasattr(self.lib, "cuda_conv_get_ir_drop"):
+            self.lib.cuda_conv_get_ir_drop(self.handle, ctypes.byref(ir_vdd_mv), ctypes.byref(ir_vss_mv))
         return {
             "ce": ce, "std_ce": std, "acc": acc, "worst_acc": wacc,
             "conv": conv, "energy_fJ": en, "power_uW": pw, "delay_ns": dl,
+            "ir_vdd_mv": float(ir_vdd_mv.value),
+            "ir_vss_mv": float(ir_vss_mv.value),
+            "ir_drop_mv": float(ir_vdd_mv.value + ir_vss_mv.value),
         }
 
     def get_class_loss(self, P: int, C_out: int = 10) -> np.ndarray:

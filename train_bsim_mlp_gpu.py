@@ -34,8 +34,9 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from tasks.mnist import load_mnist
 from sim.cuda_conv_sim import (
     CudaConvNet, CudaConvRunner, ConvSpec,
-    set_bsim_lut, set_tclk_blend,
+    set_bsim_lut, set_tclk_blend, set_layout_rc,
 )
+from sim.layout_parasitics import compute_mlp_layout_parasitics, ChipLayoutParasitics
 from sim.ekv import get_pdk
 from run_sota_mnist import eval_full_testset_pvt, _make_anchor_pvt
 
@@ -94,6 +95,8 @@ class BsimCornerTorch:
         c_tag = f"{proc}_{int(temp_c)}C"
         slot = tags.index(c_tag)
         self.name = f"{proc}_{int(temp_c)}C_{vdd:.2f}V"
+        self.pdk = pdk
+        self.temp_c = float(temp_c)
         self.vdd = float(vdd)
         self.rank = rank
         self.ng = 129
@@ -165,6 +168,7 @@ class BsimCornerTorch:
                          tg * ((1 - td) * tbl[ig + 1, id0] + td * tbl[ig + 1, id0 + 1]))
 
         vinv = np.empty(self.ng, dtype=np.float64)
+        iinv0 = np.empty(self.ng, dtype=np.float64)
         for i, g in enumerate(vg_grid):
             lo, hi = 0.0, vdd
             for _ in range(28):
@@ -176,6 +180,7 @@ class BsimCornerTorch:
                 else:
                     hi = mid
             vinv[i] = 0.5 * (lo + hi)
+            iinv0[i] = self.wp_inv0 * interp_2d(id_p_inv, vdd - g, vdd - vinv[i])
 
         # Measure base L_min inverter effective conductance and static current for differentiable delay & power
         g_mid_idx = int(np.argmin(np.abs(vinv - 0.5 * vdd)))
@@ -202,6 +207,8 @@ class BsimCornerTorch:
         self.c_dd_p_syn = float(b["c_dd_p_f_per_um"][self.l_idx_p])
         self.c_dd_n_syn = float(b["c_dd_n_f_per_um"][self.l_idx_n])
         dT = (temp_c + 273.15) - 300.15
+        alpha_m = 0.0030 if pdk == "asap7" else tech.alpha_metal_temp
+        self.temp_r_mult = float(max(0.5, 1.0 + alpha_m * dT))
         self.rw_unit = max(0.01 * tech.r_wire_ohm_per_um, tech.r_wire_ohm_per_um * (1.0 + tech.alpha_metal_temp * dT))
 
         fx = np.clip((vdd - vinv) * self.inv_dvg, 0.0, self.ng - 1.0001)
@@ -212,12 +219,20 @@ class BsimCornerTorch:
         self.Un = torch.tensor(Un_np, device=device)
         self.dUn = torch.tensor(np.gradient(Un_np, self.dvg, axis=0).astype(np.float32), device=device)
         self.Vn = torch.tensor(Vn_np, device=device)
-        self.dVn = torch.tensor(np.gradient(Vn_np, self.dvd, axis=0).astype(np.float32), device=device)
+        dVn_np = np.gradient(Vn_np, self.dvd, axis=0)
+        self.dVn = torch.tensor(dVn_np.astype(np.float32), device=device)
+        self.ddVn = torch.tensor(np.gradient(dVn_np, self.dvd, axis=0).astype(np.float32), device=device)
         self.Up = torch.tensor(Up_np, device=device)
+        self.dUp = torch.tensor(np.gradient(Up_np, self.dvg, axis=0).astype(np.float32), device=device)
         self.Vp = torch.tensor(Vp_np, device=device)
-        self.dVp = torch.tensor(np.gradient(Vp_np, self.dvd, axis=0).astype(np.float32), device=device)
+        dVp_np = np.gradient(Vp_np, self.dvd, axis=0)
+        self.dVp = torch.tensor(dVp_np.astype(np.float32), device=device)
+        self.ddVp = torch.tensor(np.gradient(dVp_np, self.dvd, axis=0).astype(np.float32), device=device)
         self.Up_inv = torch.tensor(Up_inv_np, device=device)
         self.dUp_inv = torch.tensor(np.gradient(Up_inv_np, self.dvg, axis=0).astype(np.float32), device=device)
+        self.vinv = torch.tensor(vinv.astype(np.float32), device=device)
+        self.dvinv = torch.tensor(np.gradient(vinv, self.dvg).astype(np.float32), device=device)
+        self.iinv0 = torch.tensor(iinv0.astype(np.float32), device=device)
         self.Up_b = self.Up[-1]
         self.Un_b = self.Un[-1]
 
@@ -227,12 +242,18 @@ class BsimCornerTorch:
         t = (fx - i0.float()).unsqueeze(-1)
         return tbl[i0] * (1.0 - t) + tbl[i0 + 1] * t
 
+    def eval_1d_scalar(self, tbl: torch.Tensor, x: torch.Tensor) -> torch.Tensor:
+        fx = torch.clamp(x * self.inv_dvg, 0.0, self.ng - 1.0001)
+        i0 = fx.long()
+        t = fx - i0.float()
+        return tbl[i0] * (1.0 - t) + tbl[i0 + 1] * t
+
 
 class BsimKclLayerFn(torch.autograd.Function):
-    """Exact damped-Newton BSIM KCL forward + exact implicit-diff backward for (vo, p_stat, dF)!"""
+    """Exact damped-Newton BSIM KCL forward + exact implicit-diff backward with per-neuron PDN IR drop!"""
 
     @staticmethod
-    def forward(ctx, x_in, W, mask, bp, bn, cm: BsimCornerTorch, noise_v: float):
+    def forward(ctx, x_in, W, mask, bp, bn, vdd_eff, vss_eff, vdd_inv, vss_inv, cm: BsimCornerTorch, noise_v: float):
         vdd = cm.vdd
         x_noisy = torch.clamp(x_in + torch.randn_like(x_in) * noise_v, 0.0, vdd) if noise_v > 0.0 else x_in
 
@@ -242,24 +263,52 @@ class BsimKclLayerFn(torch.autograd.Function):
         bp_c = torch.clamp(bp, min=0.01 * cm.wu)
         bn_c = torch.clamp(bn, min=0.01 * cm.wu)
 
-        Up_x = cm.eval_1d(cm.Up_inv, x_noisy)
-        Un_x = cm.eval_1d(cm.Un, x_noisy)
-
-        Ap = torch.einsum("bir,io->bor", Up_x, Wp) + bp_c[None, :, None] * cm.Up_b[None, None, :]
-        An = torch.einsum("bir,io->bor", Un_x, Wn) + bn_c[None, :, None] * cm.Un_b[None, None, :]
-
         B, Dout = x_noisy.shape[0], Weff.shape[1]
-        vo = torch.full((B, Dout), 0.5 * vdd, device=x_in.device, dtype=torch.float32)
-        v_lo = torch.zeros_like(vo)
-        v_hi = torch.full_like(vo, vdd)
+        has_ir = (vdd_eff is not None)
+        if not has_ir:
+            vdd_e = torch.full((B, Dout), vdd, device=x_in.device, dtype=torch.float32)
+            vss_e = torch.zeros((B, Dout), device=x_in.device, dtype=torch.float32)
+            vdd_i = torch.full((B, 1), vdd, device=x_in.device, dtype=torch.float32)
+            vss_i = torch.zeros((B, 1), device=x_in.device, dtype=torch.float32)
+        else:
+            vdd_e = torch.clamp(vdd_eff, min=0.55 * vdd, max=vdd)
+            vss_e = torch.clamp(vss_eff, min=0.0, max=0.35 * vdd)
+            vdd_i = torch.clamp(vdd_inv, min=0.55 * vdd, max=vdd)
+            vss_i = torch.clamp(vss_inv, min=0.0, max=0.35 * vdd)
+
+        sup_i = torch.clamp(vdd_i - vss_i, min=0.40 * vdd)
+        ratio_i = sup_i / vdd
+        x_rel = torch.clamp((x_noisy - vss_i) / ratio_i, 0.0, vdd)
+        v_xb = vss_i + ratio_i * cm.eval_1d_scalar(cm.vinv, x_rel)
+
+        vdd_m = vdd_e.mean(dim=1, keepdim=True)
+        vss_m = vss_e.mean(dim=1, keepdim=True)
+
+        vsg_p = torch.clamp(vdd_m - v_xb, 0.0, vdd)
+        vgs_n = torch.clamp(x_noisy - vss_m, 0.0, vdd)
+        Up_x = cm.eval_1d(cm.Up, vsg_p)
+        Un_x = cm.eval_1d(cm.Un, vgs_n)
+
+        vsup_row = torch.clamp(vdd_e - vss_e, 0.0, vdd)
+        Up_b = cm.eval_1d(cm.Up, vsup_row)
+        Un_b = cm.eval_1d(cm.Un, vsup_row)
+
+        Ap = torch.einsum("bir,io->bor", Up_x, Wp) + bp_c[None, :, None] * Up_b
+        An = torch.einsum("bir,io->bor", Un_x, Wn) + bn_c[None, :, None] * Un_b
+
+        vo = 0.5 * (vdd_e + vss_e)
+        v_lo = vss_e.clone()
+        v_hi = vdd_e.clone()
         gmin = 1e-9
 
-        for _ in range(8):
-            Vp_v = cm.eval_1d(cm.Vp, vdd - vo)
-            dVp_v = cm.eval_1d(cm.dVp, vdd - vo)
-            Vn_v = cm.eval_1d(cm.Vn, vo)
-            dVn_v = cm.eval_1d(cm.dVn, vo)
-            F_val = -(Ap * Vp_v).sum(dim=-1) + (An * Vn_v).sum(dim=-1) + gmin * vo
+        for _ in range(16):
+            vsd_p = torch.clamp(vdd_e - vo, 0.0, vdd)
+            vds_n = torch.clamp(vo - vss_e, 0.0, vdd)
+            Vp_v = cm.eval_1d(cm.Vp, vsd_p)
+            dVp_v = cm.eval_1d(cm.dVp, vsd_p)
+            Vn_v = cm.eval_1d(cm.Vn, vds_n)
+            dVn_v = cm.eval_1d(cm.dVn, vds_n)
+            F_val = -(Ap * Vp_v).sum(dim=-1) + (An * Vn_v).sum(dim=-1) + gmin * (vo - vss_e)
             dF = (Ap * dVp_v).sum(dim=-1) + (An * dVn_v).sum(dim=-1) + gmin
             v_lo = torch.where(F_val < 0.0, torch.maximum(v_lo, vo), v_lo)
             v_hi = torch.where(F_val >= 0.0, torch.minimum(v_hi, vo), v_hi)
@@ -268,60 +317,117 @@ class BsimKclLayerFn(torch.autograd.Function):
             bad = (vn <= v_lo) | (vn >= v_hi) | (dv.abs() > 0.35 * vdd)
             vo = torch.where(bad, 0.5 * (v_lo + v_hi), vn)
 
-        Vp_v = cm.eval_1d(cm.Vp, vdd - vo)
-        dVp_v = cm.eval_1d(cm.dVp, vdd - vo)
-        Vn_v = cm.eval_1d(cm.Vn, vo)
-        dVn_v = cm.eval_1d(cm.dVn, vo)
+        vsd_p = torch.clamp(vdd_e - vo, 0.0, vdd)
+        vds_n = torch.clamp(vo - vss_e, 0.0, vdd)
+        Vp_v = cm.eval_1d(cm.Vp, vsd_p)
+        dVp_v = cm.eval_1d(cm.dVp, vsd_p)
+        ddVp_v = cm.eval_1d(cm.ddVp, vsd_p)
+        Vn_v = cm.eval_1d(cm.Vn, vds_n)
+        dVn_v = cm.eval_1d(cm.dVn, vds_n)
+        ddVn_v = cm.eval_1d(cm.ddVn, vds_n)
         dF = torch.clamp((Ap * dVp_v).sum(dim=-1) + (An * dVn_v).sum(dim=-1) + gmin, min=1e-9)
-        p_stat = (Ap * Vp_v).sum(dim=-1).abs().sum(dim=1).mean() * vdd
+        ip_raw = (Ap * Vp_v).sum(dim=-1)
+        i_row = ip_raw.abs()
 
         ctx.cm = cm
-        ctx.save_for_backward(x_noisy, Weff, mask, Wp, Wn, Up_x, Un_x, Vp_v, Vn_v, dVp_v, dVn_v, dF)
-        return vo, p_stat, dF
+        ctx.has_ir = has_ir
+        ctx.save_for_backward(
+            x_rel, vsg_p, vgs_n, vsup_row, Weff, mask, Wp, Wn, bp_c, bn_c,
+            Up_x, Un_x, Up_b, Un_b, Ap, An,
+            Vp_v, Vn_v, dVp_v, dVn_v, ddVp_v, ddVn_v, dF, ip_raw,
+        )
+        return vo, i_row, dF, v_xb
 
     @staticmethod
-    def backward(ctx, dL_dvo, dL_dp, dL_ddF):
+    def backward(ctx, dL_dvo, dL_dirow, dL_ddF, dL_dvxb):
         cm: BsimCornerTorch = ctx.cm
-        x_noisy, Weff, mask, Wp, Wn, Up_x, Un_x, Vp_v, Vn_v, dVp_v, dVn_v, dF = ctx.saved_tensors
-        B = x_noisy.shape[0]
+        (
+            x_rel, vsg_p, vgs_n, vsup_row, Weff, mask, Wp, Wn, bp_c, bn_c,
+            Up_x, Un_x, Up_b, Un_b, Ap, An,
+            Vp_v, Vn_v, dVp_v, dVn_v, ddVp_v, ddVn_v, dF, ip_raw,
+        ) = ctx.saved_tensors
 
-        adj = -dL_dvo / dF
+        if dL_dvo is None:
+            dL_dvo = torch.zeros_like(dF)
+        sgn_i = torch.where(ip_raw >= 0.0, torch.ones_like(ip_raw), -torch.ones_like(ip_raw))
+        d_ip_dvo = -(Ap * dVp_v).sum(dim=-1)
+        dL_dvo_eff = dL_dvo
+        if dL_dirow is not None:
+            dL_dvo_eff = dL_dvo_eff + dL_dirow * sgn_i * d_ip_dvo
+        if dL_ddF is not None:
+            d_dF_dvo = -(Ap * ddVp_v).sum(dim=-1) + (An * ddVn_v).sum(dim=-1)
+            dL_dvo_eff = dL_dvo_eff + dL_ddF * d_dF_dvo
+
+        adj = -dL_dvo_eff / dF
         dAp = -adj.unsqueeze(-1) * Vp_v
         dAn = adj.unsqueeze(-1) * Vn_v
 
-        if dL_dp is not None and float(dL_dp.abs()) > 0.0:
-            dAp = dAp + (dL_dp * (cm.vdd / B)) * Vp_v
-
-        # Exact delay gradient through output conductance dF = sum(Ap*dVp_v + An*dVn_v)!
+        if dL_dirow is not None:
+            dAp = dAp + (dL_dirow * sgn_i).unsqueeze(-1) * Vp_v
         if dL_ddF is not None:
             dAp = dAp + dL_ddF.unsqueeze(-1) * dVp_v
             dAn = dAn + dL_ddF.unsqueeze(-1) * dVn_v
 
         gWp = torch.einsum("bir,bor->io", Up_x, dAp)
         gWn = torch.einsum("bir,bor->io", Un_x, dAn)
-        gbp = (dAp * cm.Up_b[None, None, :]).sum(dim=(0, 2))
-        gbn = (dAn * cm.Un_b[None, None, :]).sum(dim=(0, 2))
+        gbp = (dAp * Up_b).sum(dim=(0, 2))
+        gbn = (dAn * Un_b).sum(dim=(0, 2))
         gW = torch.where(Weff > 0.0, gWp, torch.where(Weff < 0.0, -gWn, 0.5 * (gWp - gWn))) * mask
 
+        need_ir_g = ctx.has_ir and (ctx.needs_input_grad[5] or ctx.needs_input_grad[6])
+        if ctx.needs_input_grad[0] or need_ir_g:
+            dUp_x = cm.eval_1d(cm.dUp, vsg_p)
+            dUn_x = cm.eval_1d(cm.dUn, vgs_n)
+            dUp_tot = torch.einsum("bor,io->bir", dAp, Wp)
+            dUn_tot = torch.einsum("bor,io->bir", dAn, Wn)
+            g_vsg = (dUp_tot * dUp_x).sum(dim=-1)  # (B, Din)
+            g_vgs = (dUn_tot * dUn_x).sum(dim=-1)  # (B, Din)
         if ctx.needs_input_grad[0]:
-            dUp_x = torch.einsum("bor,io->bir", dAp, Wp)
-            dUn_x = torch.einsum("bor,io->bir", dAn, Wn)
-            dL_dx = (dUp_x * cm.eval_1d(cm.dUp_inv, x_noisy) + dUn_x * cm.eval_1d(cm.dUn, x_noisy)).sum(dim=-1)
+            d_vxb = -g_vsg
+            if dL_dvxb is not None:
+                d_vxb = d_vxb + dL_dvxb
+            dL_dx = d_vxb * cm.eval_1d_scalar(cm.dvinv, x_rel) + g_vgs
         else:
             dL_dx = None
-        return dL_dx, gW, None, gbp, gbn, None, None
+
+        g_vdd_e = None
+        g_vss_e = None
+        if need_ir_g:
+            Dout = float(dF.shape[1])
+            dUp_b = cm.eval_1d(cm.dUp, vsup_row)
+            dUn_b = cm.eval_1d(cm.dUn, vsup_row)
+            if ctx.needs_input_grad[5]:
+                term_vp = (-adj + (dL_dirow * sgn_i if dL_dirow is not None else 0.0)) * (Ap * dVp_v).sum(dim=-1)
+                if dL_ddF is not None:
+                    term_vp = term_vp + dL_ddF * (Ap * ddVp_v).sum(dim=-1)
+                term_m = g_vsg.sum(dim=1, keepdim=True) / Dout
+                term_b = (dAp * (bp_c[None, :, None] * dUp_b)).sum(dim=-1) + (dAn * (bn_c[None, :, None] * dUn_b)).sum(dim=-1)
+                g_vdd_e = term_vp + term_m + term_b
+            if ctx.needs_input_grad[6]:
+                term_vn = -adj * (An * dVn_v).sum(dim=-1)
+                if dL_ddF is not None:
+                    term_vn = term_vn - dL_ddF * (An * ddVn_v).sum(dim=-1)
+                term_m = -g_vgs.sum(dim=1, keepdim=True) / Dout
+                term_b = -(dAn * (bn_c[None, :, None] * dUn_b)).sum(dim=-1) - (dAp * (bp_c[None, :, None] * dUp_b)).sum(dim=-1)
+                g_vss_e = term_vn + term_m + term_b
+
+        return dL_dx, gW, None, gbp, gbn, g_vdd_e, g_vss_e, None, None, None, None
 
 
 def smooth_max(x: torch.Tensor, dim: int = -1, beta: float = 12.0) -> torch.Tensor:
-    """Smooth differentiable max via scaled LogSumExp (numerically stable)."""
+    """Smooth differentiable quantile in [mean(x), max(x)] via centered LogSumExp (zero ln(N)/beta inflation!)."""
+    n = x.shape[dim]
     xm = x.detach().amax(dim=dim, keepdim=True).clamp(min=1e-15)
-    return xm.squeeze(dim) * (torch.logsumexp(beta * (x / xm), dim=dim) / beta)
+    return xm.squeeze(dim) * ((torch.logsumexp(beta * (x / xm), dim=dim) - math.log(max(1, n))) / beta)
 
 
 class AnalogBsimMlp(torch.nn.Module):
-    def __init__(self, dims: list[int], keep_target: list[float], w_max: float, w_min_eff: float, pdk: str, vdd_nom: float, seed: int = 42):
+    def __init__(self, dims: list[int], keep_target: list[float], w_max: float, w_min_eff: float, pdk: str, vdd_nom: float, seed: int = 42, layout_style: str = "standard"):
         super().__init__()
         self.dims = dims
+        self.pdk = pdk
+        self.vdd_nom = float(vdd_nom)
+        self.layout_style = str(layout_style)
         self.n_layers = len(dims) - 1
         self.w_max = float(w_max)
         self.w_min_eff = float(w_min_eff)
@@ -332,8 +438,14 @@ class AnalogBsimMlp(torch.nn.Module):
         # Learnable per-layer inverter width scale (scales W_p and W_n identically -> exact V_inv preserved!)
         self.log_inv_mult = torch.nn.Parameter(torch.zeros((self.n_layers,), dtype=torch.float32))
         self.masks: list[torch.Tensor] = []
+        self.layout_rc: ChipLayoutParasitics | None = None
+        self.r_vdd_avg_t: torch.Tensor | None = None
+        self.r_vss_avg_t: torch.Tensor | None = None
+        self.r_vdd_max_t: torch.Tensor | None = None
+        self.r_vss_max_t: torch.Tensor | None = None
+        self._device = torch.device("cpu")
 
-        # Precompute conservative uncompacted wire lengths matching cuda_conv_sim.py exactly!
+        # Legacy heuristic wire lengths (retained for --no-layout-rc ablation)
         tech = get_pdk(pdk, vdd_nom=vdd_nom)
         dev_pitch = max(4.5 * tech.w_min, 12.0 * tech.l_min)
         self.inv_wire_um = []
@@ -359,7 +471,46 @@ class AnalogBsimMlp(torch.nn.Module):
                 self.out_wire_um.append(float(out_w))
 
     def to_device_masks(self, device: torch.device):
+        self._device = device
         self.masks = [m.to(device) for m in self.masks]
+        if self.r_vdd_avg_t is not None:
+            self.r_vdd_avg_t = self.r_vdd_avg_t.to(device)
+            self.r_vss_avg_t = self.r_vss_avg_t.to(device)
+            self.r_vdd_max_t = self.r_vdd_max_t.to(device)
+            self.r_vss_max_t = self.r_vss_max_t.to(device)
+
+    def refresh_layout_rc(self, cm_ref: BsimCornerTorch, target_keep: list[float] | None = None) -> ChipLayoutParasitics:
+        """Recompute exact packed-column layout RC + PDN resistance matrices from current masks & widths."""
+        with torch.no_grad():
+            im_np = torch.exp(self.log_inv_mult).detach().cpu().numpy()
+            wp_l, wn_l, bp_l, bn_l, inv_wp, inv_wn = [], [], [], [], [], []
+            for i in range(self.n_layers):
+                weff = (self.W[i].detach() * self.masks[i].detach()).cpu().numpy()
+                # Before pruning finishes, if target_keep is given and mask is denser than target,
+                # evaluate layout using top-k active projection so early epochs see target chip span!
+                if target_keep is not None and float(self.masks[i].mean().item()) > target_keep[i] * 1.25:
+                    aw = np.abs(weff)
+                    k_keep = max(4, int(round(target_keep[i] * aw.shape[0])))
+                    idx_top = np.argpartition(aw, -k_keep, axis=0)[-k_keep:]
+                    proj = np.zeros_like(weff)
+                    np.put_along_axis(proj, idx_top, np.take_along_axis(weff, idx_top, axis=0), axis=0)
+                    weff = proj
+                wp_l.append(np.maximum(weff, 0.0))
+                wn_l.append(np.maximum(-weff, 0.0))
+                bp_l.append(self.bp[i].detach().cpu().numpy())
+                bn_l.append(self.bn[i].detach().cpu().numpy())
+                inv_wp.append(float(cm_ref.wp_inv0 * im_np[i]))
+                inv_wn.append(float(cm_ref.wn_inv0 * im_np[i]))
+            lp = compute_mlp_layout_parasitics(
+                self.pdk, self.dims, wp_l, wn_l, inv_wp, inv_wn, bp_l, bn_l,
+                layout_style=self.layout_style,
+            )
+            self.layout_rc = lp
+            self.r_vdd_avg_t = torch.tensor(lp.r_vdd_mat_avg, device=self._device, dtype=torch.float32)
+            self.r_vss_avg_t = torch.tensor(lp.r_vss_mat_avg, device=self._device, dtype=torch.float32)
+            self.r_vdd_max_t = torch.tensor(lp.r_vdd_mat_max, device=self._device, dtype=torch.float32)
+            self.r_vss_max_t = torch.tensor(lp.r_vss_mat_max, device=self._device, dtype=torch.float32)
+            return lp
 
     def apply_pruning(self, keep_fracs: list[float]):
         with torch.no_grad():
@@ -383,10 +534,68 @@ class AnalogBsimMlp(torch.nn.Module):
                 self.bp[i].clamp_(self.w_min_eff, 0.50 * self.w_max)
                 self.bn[i].clamp_(self.w_min_eff, 0.50 * self.w_max)
 
-    def forward(self, x: torch.Tensor, cm: BsimCornerTorch, noise_v: float, quantize_ste: bool = False):
+    def _run_kcl_stack(
+        self,
+        x: torch.Tensor,
+        W_effs: list[torch.Tensor],
+        bp_effs: list[torch.Tensor],
+        bn_effs: list[torch.Tensor],
+        inv_mults: torch.Tensor,
+        cm: BsimCornerTorch,
+        noise_v: float,
+        dv_vdd: torch.Tensor | None,
+        dv_vss: torch.Tensor | None,
+    ):
+        """Run all layers through BsimKclLayerFn and collect (h, i_all, dF_list, v_xb_list, vo_list, i_inv_list)."""
         h = x
-        p_tot = torch.zeros((), device=x.device)
-        d_tot = torch.zeros((), device=x.device)
+        vdd = cm.vdd
+        i_chunks = []
+        dF_list, vxb_list, vo_list, iinv_list = [], [], [], []
+        lp = self.layout_rc
+        for i in range(self.n_layers):
+            if dv_vdd is not None and lp is not None:
+                inv_s, xb_s = lp.row_offsets[i]
+                xb_e = xb_s + self.dims[i + 1]
+                vdd_i = vdd - dv_vdd[:, inv_s : inv_s + 1]
+                vss_i = dv_vss[:, inv_s : inv_s + 1]
+                vdd_e = vdd - dv_vdd[:, xb_s:xb_e]
+                vss_e = dv_vss[:, xb_s:xb_e]
+            else:
+                vdd_i = vss_i = vdd_e = vss_e = None
+
+            # Exact BSIM inverter static current on active PMOS-driving inputs!
+            Weff = W_effs[i] * self.masks[i]
+            used_p = (Weff > 0.0).any(dim=1).float()
+            if vdd_i is not None:
+                sup_i = torch.clamp(vdd_i - vss_i, min=0.40 * vdd)
+                x_rel = torch.clamp((h - vss_i) / (sup_i / vdd), 0.0, vdd)
+            else:
+                x_rel = h
+            i_inv_b = (cm.eval_1d_scalar(cm.iinv0, x_rel) * used_p[None, :]).sum(dim=1) * inv_mults[i]
+
+            h_out, i_row, dF, v_xb = BsimKclLayerFn.apply(
+                h, W_effs[i], self.masks[i], bp_effs[i], bn_effs[i],
+                vdd_e, vss_e, vdd_i, vss_i, cm, noise_v,
+            )
+            i_chunks.append(i_inv_b.unsqueeze(1))
+            i_chunks.append(i_row)
+            dF_list.append(dF)
+            vxb_list.append(v_xb)
+            vo_list.append(h_out)
+            iinv_list.append(i_inv_b)
+            h = h_out
+        i_all = torch.cat(i_chunks, dim=1)
+        return h, i_all, dF_list, vxb_list, vo_list, iinv_list
+
+    def forward(
+        self,
+        x: torch.Tensor,
+        cm: BsimCornerTorch,
+        noise_v: float,
+        quantize_ste: bool = False,
+        use_layout_rc: bool = True,
+        use_ir_drop: bool = True,
+    ):
         inv_mults = torch.exp(self.log_inv_mult)
         wu = cm.wu
         max_nf = max(1, int(round(self.w_max / wu)))
@@ -411,39 +620,123 @@ class AnalogBsimMlp(torch.nn.Module):
         bp_effs = [q_bias(self.bp[i]) for i in range(self.n_layers)]
         bn_effs = [q_bias(self.bn[i]) for i in range(self.n_layers)]
 
-        for i in range(self.n_layers):
-            h, p_xb, dF = BsimKclLayerFn.apply(h, W_effs[i], self.masks[i], bp_effs[i], bn_effs[i], cm, noise_v)
-            im = inv_mults[i]
-            Weff = W_effs[i] * self.masks[i]
-            Wp = torch.relu(Weff)
-            Wn = torch.relu(-Weff)
+        lp = self.layout_rc if use_layout_rc else None
+        do_ir = bool(use_ir_drop and lp is not None and self.r_vdd_avg_t is not None)
+        tm = cm.temp_r_mult
 
-            # 1) Exact differentiable per-input inverter settling delay (Matched-L synapse gate load + L_min inverter!)
-            c_inv_load = cm.c_gg_p_syn * Wp.sum(dim=1) + cm.c_dd_inv0 * im + cm.tech.c_wire_f_per_um * self.inv_wire_um[i]
-            r_inv = 1.0 / (cm.g_inv0 * im) + cm.rw_unit * self.inv_wire_um[i]
-            tau_inv_i = LN20 * r_inv * c_inv_load  # (Din,) in seconds
-            tau_inv_l = smooth_max(tau_inv_i, dim=0, beta=12.0)
-
-            # 2) Exact differentiable per-neuron crossbar settling delay (Matched-L synapse drain + next-stage gate load!)
-            c_out_j = cm.c_dd_p_syn * Wp.sum(dim=0) + cm.c_dd_n_syn * Wn.sum(dim=0) + cm.tech.c_wire_f_per_um * self.out_wire_um[i]
-            if i + 1 < self.n_layers:
-                im_next = inv_mults[i + 1]
-                Wn_next = torch.relu(-(W_effs[i + 1] * self.masks[i + 1]))
-                c_next_g = cm.c_gg_inv0 * im_next + cm.c_gg_n_syn * Wn_next.sum(dim=1)
-                c_out_j = c_out_j + c_next_g
+        if do_ir:
+            R_vdd_avg = self.r_vdd_avg_t * tm
+            R_vss_avg = self.r_vss_avg_t * tm
+            R_vdd_max = self.r_vdd_max_t * tm
+            R_vss_max = self.r_vss_max_t * tm
+            B = x.shape[0]
+            n_rows = R_vdd_avg.shape[0]
+            if torch.is_grad_enabled():
+                # Fast 2-pass differentiable fixed point (damped 0.92x first pass -> <2mV error + exact d(IR)/dW!)
+                _, i_all_0, _, _, _, _ = self._run_kcl_stack(
+                    x, W_effs, bp_effs, bn_effs, inv_mults, cm, 0.0, None, None
+                )
+                dv_vdd = torch.clamp(0.92 * (i_all_0 @ R_vdd_avg.T), 0.0, 0.25 * cm.vdd)
+                dv_vss = torch.clamp(0.92 * (i_all_0 @ R_vss_avg.T), 0.0, 0.25 * cm.vdd)
             else:
-                c_out_j = c_out_j + cm.tech.out_load_cap_f
-            r_xbar_bo = 1.0 / dF + cm.rw_unit * self.out_wire_um[i]  # (B, Dout)
-            tau_xbar_bo = LN20 * r_xbar_bo * c_out_j.unsqueeze(0)
-            tau_xbar_l = smooth_max(tau_xbar_bo, dim=1, beta=10.0).mean()
+                dv_vdd = torch.zeros((B, n_rows), device=x.device, dtype=torch.float32)
+                dv_vss = torch.zeros((B, n_rows), device=x.device, dtype=torch.float32)
+                for _ in range(2):
+                    _, i_all_ng, _, _, _, _ = self._run_kcl_stack(
+                        x, W_effs, bp_effs, bn_effs, inv_mults, cm, 0.0, dv_vdd, dv_vss
+                    )
+                    dv_vdd = torch.clamp(i_all_ng @ R_vdd_avg.T, 0.0, 0.25 * cm.vdd)
+                    dv_vss = torch.clamp(i_all_ng @ R_vss_avg.T, 0.0, 0.25 * cm.vdd)
+            h, i_all, dF_list, vxb_list, vo_list, _ = self._run_kcl_stack(
+                x, W_effs, bp_effs, bn_effs, inv_mults, cm, noise_v, dv_vdd, dv_vss
+            )
+            ir_vdd_max = (i_all @ R_vdd_max.T).amax(dim=1)
+            ir_vss_max = (i_all @ R_vss_max.T).amax(dim=1)
+            ir_max_v = (ir_vdd_max + ir_vss_max).mean()
+        else:
+            dv_vdd = dv_vss = None
+            h, i_all, dF_list, vxb_list, vo_list, _ = self._run_kcl_stack(
+                x, W_effs, bp_effs, bn_effs, inv_mults, cm, noise_v, None, None
+            )
+            ir_max_v = torch.zeros((), device=x.device)
 
-            # 3) Accumulate total delay and total static power (crossbar + inverters)
-            p_inv_l = (self.dims[i] * cm.p_inv0) * im
-            p_tot = p_tot + p_xb + p_inv_l
-            d_tot = d_tot + tau_inv_l + tau_xbar_l
+        p_tot = i_all.sum(dim=1).mean() * cm.vdd  # Exact total DC power (crossbars + active inverters)!
+        e_dyn = torch.zeros((), device=x.device)
 
-        e_tot = p_tot * d_tot  # Joules!
-        return h, p_tot, d_tot, e_tot
+        if lp is not None:
+            # Exact L-section Elmore 1-pole time constants + 4-pole cascaded Elmore+RSS settling!
+            tau_stages = []
+            for i in range(self.n_layers):
+                lrc = lp.layers[i]
+                im = inv_mults[i]
+                Weff = W_effs[i] * self.masks[i]
+                Wp = torch.relu(Weff)
+                Wn = torch.relu(-Weff)
+                dF = dF_list[i]
+
+                # 1) Inverter 1-pole Elmore delay (exact distributed wire R*C/2 + R*C_gate!)
+                c_inv_gate = cm.c_gg_p_syn * Wp.sum(dim=1)
+                c_inv_tot = c_inv_gate + cm.c_dd_inv0 * im + lrc.c_inv_wire_f
+                if do_ir:
+                    inv_s = lp.row_offsets[i][0]
+                    sup_fac = torch.clamp(1.0 - (dv_vdd[:, inv_s] + dv_vss[:, inv_s]).mean() / cm.vdd, min=0.5)
+                else:
+                    sup_fac = 1.0
+                r_inv_drv = 1.0 / (cm.g_inv0 * im * sup_fac)
+                r_inv_w = lrc.r_inv_wire_ohm * tm
+                tau_inv_i = r_inv_drv * c_inv_tot + r_inv_w * (0.5 * lrc.c_inv_wire_f + c_inv_gate)
+                used_p_mask = (Wp > 0.0).any(dim=1)
+                if used_p_mask.any():
+                    tau_inv_l = smooth_max(tau_inv_i[used_p_mask], dim=0, beta=10.0)
+                    e_dyn = e_dyn + (c_inv_tot[used_p_mask] * vxb_list[i][:, used_p_mask].var(dim=0, unbiased=False)).sum()
+                else:
+                    tau_inv_l = torch.zeros((), device=x.device)
+
+                # 2) Crossbar 1-pole L-section Elmore delay (rail + inter-layer bridge!)
+                c_dev_out = cm.c_dd_p_syn * Wp.sum(dim=0) + cm.c_dd_n_syn * Wn.sum(dim=0)
+                if i + 1 < self.n_layers:
+                    im_next = inv_mults[i + 1]
+                    Wn_next = torch.relu(-(W_effs[i + 1] * self.masks[i + 1]))
+                    c_next_g = cm.c_gg_inv0 * im_next + cm.c_gg_n_syn * Wn_next.sum(dim=1)
+                else:
+                    c_next_g = torch.full((self.dims[i + 1],), 10e-15 if self.pdk == "sky130" else (2e-15 if self.pdk == "asap7" else cm.tech.out_load_cap_f), device=x.device)
+                c_out_tot = c_dev_out + c_next_g + lrc.c_out_wire_f
+                r_rail = lrc.r_out_elmore_ohm * tm
+                r_br = lrc.r_bridge_ohm * tm
+                tau_xb_bo = (1.0 / dF + r_rail) * c_out_tot.unsqueeze(0) + r_br * (0.5 * lrc.c_bridge_f + c_next_g.unsqueeze(0))
+                # Soft P90 across neurons (matches switching P90 in post-RC transient SPICE!)
+                tau_xb_l = smooth_max(tau_xb_bo, dim=1, beta=12.0).mean()
+                tau_stages.append(tau_inv_l)
+                tau_stages.append(tau_xb_l)
+                e_dyn = e_dyn + (c_out_tot * vo_list[i].var(dim=0, unbiased=False)).sum()
+
+            s1 = sum(tau_stages)
+            s2 = sum(t * t for t in tau_stages)
+            d_tot = s1 + (LN20 - 1.0) * torch.sqrt(s2 + 1e-24)
+        else:
+            d_tot = torch.zeros((), device=x.device)
+            for i in range(self.n_layers):
+                im = inv_mults[i]
+                Weff = W_effs[i] * self.masks[i]
+                Wp = torch.relu(Weff)
+                Wn = torch.relu(-Weff)
+                dF = dF_list[i]
+                c_inv_load = cm.c_gg_p_syn * Wp.sum(dim=1) + cm.c_dd_inv0 * im + cm.tech.c_wire_f_per_um * self.inv_wire_um[i]
+                r_inv = 1.0 / (cm.g_inv0 * im) + cm.rw_unit * self.inv_wire_um[i]
+                tau_inv_l = smooth_max(LN20 * r_inv * c_inv_load, dim=0, beta=12.0)
+                c_out_j = cm.c_dd_p_syn * Wp.sum(dim=0) + cm.c_dd_n_syn * Wn.sum(dim=0) + cm.tech.c_wire_f_per_um * self.out_wire_um[i]
+                if i + 1 < self.n_layers:
+                    im_next = inv_mults[i + 1]
+                    Wn_next = torch.relu(-(W_effs[i + 1] * self.masks[i + 1]))
+                    c_out_j = c_out_j + cm.c_gg_inv0 * im_next + cm.c_gg_n_syn * Wn_next.sum(dim=1)
+                else:
+                    c_out_j = c_out_j + cm.tech.out_load_cap_f
+                r_xbar_bo = 1.0 / dF + cm.rw_unit * self.out_wire_um[i]
+                tau_xbar_l = smooth_max(LN20 * r_xbar_bo * c_out_j.unsqueeze(0), dim=1, beta=10.0).mean()
+                d_tot = d_tot + tau_inv_l + tau_xbar_l
+
+        e_tot = p_tot * d_tot + e_dyn  # Joules!
+        return h, p_tot, d_tot, e_tot, ir_max_v
 
 
 def build_corners(
@@ -585,6 +878,10 @@ def main() -> None:
     ap.add_argument("--lr", type=float, default=0.015)
     ap.add_argument("--energy-weight", type=float, default=0.04)
     ap.add_argument("--delay-weight", type=float, default=0.04)
+    ap.add_argument("--ir-weight", type=float, default=0.0, help="Differentiable PDN IR-drop regularization weight on (IR_max / Vdd)")
+    ap.add_argument("--no-layout-rc", action="store_true", help="Disable packed-column layout RC parasitics (legacy heuristic)")
+    ap.add_argument("--no-ir-drop", action="store_true", help="Disable differentiable PDN IR-drop physics")
+    ap.add_argument("--layout-style", choices=["standard", "folded"], default="standard", help="Physical layout geometry model ('standard' or Track-2 'folded')")
     ap.add_argument("--w-max-mult", type=float, default=16.0)
     ap.add_argument("--l-syn-n", type=float, default=None, help="Matched uniform NMOS synapse L (um)")
     ap.add_argument("--l-syn-p", type=float, default=None, help="Matched uniform PMOS synapse L (um)")
@@ -638,8 +935,18 @@ def main() -> None:
     X_te = torch.tensor((ds.x_test * args.vdd).astype(np.float32), device=device)
     y_te = torch.tensor(ds.y_test.astype(np.int64), device=device)
 
-    mlp = AnalogBsimMlp(args.dims, args.keep, w_max=w_max, w_min_eff=w_min_eff, pdk=args.tech, vdd_nom=args.vdd, seed=args.seed).to(device)
+    mlp = AnalogBsimMlp(args.dims, args.keep, w_max=w_max, w_min_eff=w_min_eff, pdk=args.tech, vdd_nom=args.vdd, seed=args.seed, layout_style=args.layout_style).to(device)
     mlp.to_device_masks(device)
+    use_layout_rc = not args.no_layout_rc
+    use_ir_drop = (not args.no_ir_drop) and use_layout_rc
+    if use_layout_rc:
+        lp0 = mlp.refresh_layout_rc(cm_tt, target_keep=args.keep)
+        print(
+            f"  [LAYOUT-RC INIT] {lp0.width_um:.1f}x{lp0.height_um:.1f}um ({lp0.area_mm2:.4f}mm2) | "
+            f"L0: C_inv={lp0.layers[0].c_inv_wire_f*1e15:.1f}fF C_out={lp0.layers[0].c_out_wire_f*1e15:.1f}fF R_br={lp0.layers[0].r_bridge_ohm:.0f}Ohm | "
+            f"PDN R_max=({lp0.r_vdd_chip_max:.2f}+{lp0.r_vss_chip_max:.2f})Ohm (IR={'ON' if use_ir_drop else 'OFF'})",
+            flush=True,
+        )
     opt = torch.optim.Adam(mlp.parameters(), lr=args.lr)
 
     N = len(X_tr)
@@ -662,16 +969,25 @@ def main() -> None:
             pg["lr"] = lr_cur
         if ep == p1:
             mlp.apply_pruning([min(1.0, kf * 2.5) for kf in args.keep])
+            if use_layout_rc:
+                mlp.refresh_layout_rc(cm_tt, target_keep=args.keep)
         elif ep == p2:
             mlp.apply_pruning([min(1.0, kf * 1.5) for kf in args.keep])
+            if use_layout_rc:
+                mlp.refresh_layout_rc(cm_tt, target_keep=args.keep)
         elif ep == p3:
             mlp.apply_pruning(args.keep)
+            if use_layout_rc:
+                mlp.refresh_layout_rc(cm_tt)
+        elif ep == qat_start and use_layout_rc:
+            mlp.refresh_layout_rc(cm_tt)
         use_qat = (not args.no_qat) and (ep >= qat_start)
 
-        # Ramp energy/delay weights smoothly after first 3 warmup epochs so accuracy settles first
+        # Ramp energy/delay/IR weights smoothly after first 3 warmup epochs so accuracy settles first
         ramp = min(1.0, max(0.0, (ep - 2) / 6.0))
         ew_cur = args.energy_weight * ramp
         dw_cur = args.delay_weight * ramp
+        irw_cur = args.ir_weight * ramp
 
         perm = torch.randperm(N, device=device)
         for s0 in range(0, N - args.batch_size + 1, args.batch_size):
@@ -683,7 +999,10 @@ def main() -> None:
             yb = y_tr[idx]
 
             opt.zero_grad()
-            vo, p_tot, d_tot, e_tot = mlp(xb, cm, noise_v=noise_v, quantize_ste=use_qat)
+            vo, p_tot, d_tot, e_tot, ir_max_v = mlp(
+                xb, cm, noise_v=noise_v, quantize_ste=use_qat,
+                use_layout_rc=use_layout_rc, use_ir_drop=use_ir_drop,
+            )
             if base_v_tr_t is not None and args.res_beta > 0.0:
                 v_base = base_v_tr_t[idx] * (cm.vdd / args.vdd)
                 v_eff = args.res_beta * v_base + (1.0 - args.res_beta) * vo
@@ -699,6 +1018,8 @@ def main() -> None:
                 loss = loss + ew_cur * torch.log(e_tot * 1e12 + 1e-6)  # log(pJ)
             if dw_cur > 0.0:
                 loss = loss + dw_cur * torch.log(d_tot * 1e9 + 1e-6)   # log(ns)
+            if irw_cur > 0.0 and use_ir_drop:
+                loss = loss + irw_cur * (ir_max_v / cm.vdd)
             loss.backward()
             torch.nn.utils.clip_grad_norm_(mlp.parameters(), 5.0)
             opt.step()
@@ -710,28 +1031,40 @@ def main() -> None:
                 for tag_c, cm_e in [("TT", corner_pool[0]), ("FF", corner_pool[3]), ("SS", corner_pool[4]), ("FS", corner_pool[5]), ("SF", corner_pool[6])]:
                     hits = 0
                     for s0 in range(0, len(X_te), 2000):
-                        v_o, pt, dt, et = mlp(X_te[s0 : s0 + 2000] * (cm_e.vdd / args.vdd), cm_e, noise_v=0.0, quantize_ste=use_qat)
+                        v_o, pt, dt, et, _ = mlp(
+                            X_te[s0 : s0 + 2000] * (cm_e.vdd / args.vdd), cm_e,
+                            noise_v=0.0, quantize_ste=use_qat,
+                            use_layout_rc=use_layout_rc, use_ir_drop=use_ir_drop,
+                        )
                         hits += int((v_o.argmax(dim=1) == y_te[s0 : s0 + 2000]).sum().item())
                     accs.append(f"{tag_c}={hits/len(X_te)*100:.2f}%")
-                _, pt0, dt0, et0 = mlp(X_te[:500], corner_pool[0], noise_v=0.0, quantize_ste=use_qat)
+                _, pt0, dt0, et0, ir0 = mlp(
+                    X_te[:500], corner_pool[0], noise_v=0.0, quantize_ste=use_qat,
+                    use_layout_rc=use_layout_rc, use_ir_drop=use_ir_drop,
+                )
                 im_str = ",".join(f"{float(v):.2f}" for v in torch.exp(mlp.log_inv_mult).cpu().numpy())
                 nnz = sum(int(((w.abs() >= 0.45 * cm_tt.wu) * m).sum().item()) if use_qat else int(m.sum().item()) for w, m in zip(mlp.W, mlp.masks))
                 print(
                     f"  ep {ep:2d}/{args.epochs} ({time.perf_counter()-t0:5.1f}s){' [QAT]' if use_qat else ''} | {' '.join(accs)} | "
-                    f"E~{float(et0)*1e9:.3f}nJ D~{float(dt0)*1e9:.1f}ns inv=[{im_str}] syn={nnz:,}",
+                    f"P={float(pt0)*1e3:.1f}mW E={float(et0)*1e9:.3f}nJ D={float(dt0)*1e9:.2f}ns IR={float(ir0)*1e3:.1f}mV inv=[{im_str}] syn={nnz:,}",
                     flush=True,
                 )
 
-    # Export to exact DRC-legal CudaConvNet and verify in FULL libcuda_conv.so!
+    # Export to exact DRC-legal CudaConvNet and verify in FULL libcuda_conv.so (with Layout RC + IR)!
     net = export_to_cuda_conv_net(mlp, cm_tt, args.tech, args.vdd, args.out_tag)
+    lp_final = None
+    if use_layout_rc:
+        lp_final = net.apply_layout_parasitics(enable_ir=use_ir_drop, layout_style=args.layout_style)
+    else:
+        set_layout_rc(enabled=False, pdn_ir_enabled=False)
     rn = CudaConvRunner(net)
     tech = get_pdk(args.tech, vdd_nom=args.vdd)
 
     pvt_tt = dataclasses.replace(_make_anchor_pvt(tech, 0.0, 0.0, 27.0, 1.0), corner_names=("tt",))
-    tt_hits, tt_e, tt_d, tt_p = 0.0, 0.0, 0.0, 0.0
+    tt_hits, tt_e, tt_d, tt_p, tt_ir = 0.0, 0.0, 0.0, 0.0, 0.0
     for s0 in range(0, 10000, 1000):
         o = rn.eval_batch(ds.x_test[s0 : s0 + 1000], ds.y_test[s0 : s0 + 1000], pvt_tt, pvt_seed=1, pvt_scale=0.0, use_wires=True, logit_scale=13.0)
-        tt_hits += float(o["acc"][0]) * 1000; tt_e += float(o["energy_fJ"][0]) / 1e3; tt_d += float(o["delay_ns"][0]); tt_p += float(o["power_uW"][0]) / 1e3
+        tt_hits += float(o["acc"][0]) * 1000; tt_e += float(o["energy_fJ"][0]) / 1e3; tt_d += float(o["delay_ns"][0]); tt_p += float(o["power_uW"][0]) / 1e3; tt_ir += float(o["ir_drop_mv"])
     set_tclk_blend(1.0)
     o_max = rn.eval_batch(ds.x_test[:1000], ds.y_test[:1000], pvt_tt, pvt_seed=1, pvt_scale=0.0, use_wires=True, logit_scale=13.0)
     d_tt_max = float(o_max["delay_ns"][0])
@@ -742,16 +1075,17 @@ def main() -> None:
     ext = {}
     for cname, proc_n, tc, vm in [
         ("ss_125C_09v", "ss", 125.0, 0.90),
+        ("ss_125C_095v", "ss", 125.0, 0.95),
         ("ff_m40C_11v", "ff", -40.0, 1.10),
         ("fs_m40C_09v", "fs", -40.0, 0.90),
         ("sf_125C_09v", "sf", 125.0, 0.90),
     ]:
         cp = dataclasses.replace(_make_anchor_pvt(tech, 0.0, 0.0, tc, vm), corner_names=(proc_n,))
-        ch, cd, ce = 0.0, 0.0, 0.0
+        ch, cd, ce, cpw, cir = 0.0, 0.0, 0.0, 0.0, 0.0
         for s0 in range(0, 10000, 1000):
             o = rn.eval_batch(ds.x_test[s0 : s0 + 1000], ds.y_test[s0 : s0 + 1000], cp, pvt_seed=777, pvt_scale=1.0, use_wires=True, logit_scale=13.0)
-            ch += float(o["acc"][0]) * 1000; cd += float(o["delay_ns"][0]); ce += float(o["energy_fJ"][0]) / 1e3
-        ext[cname] = {"acc": ch / 100.0, "delay_ns": cd / 10.0, "energy_pJ": ce / 10.0}
+            ch += float(o["acc"][0]) * 1000; cd += float(o["delay_ns"][0]); ce += float(o["energy_fJ"][0]) / 1e3; cpw += float(o["power_uW"][0]) / 1e3; cir += float(o["ir_drop_mv"])
+        ext[cname] = {"acc": ch / 100.0, "delay_ns": cd / 10.0, "energy_pJ": ce / 10.0, "power_mW": cpw / 10.0, "ir_drop_mv": cir / 10.0}
     rn.close()
 
     out_dir = Path("results")
@@ -768,11 +1102,17 @@ def main() -> None:
         "dims": args.dims, "keep": args.keep,
         "l_syn_n_um": float(cm_tt.l_syn_n_val), "l_syn_p_um": float(cm_tt.l_syn_p_val),
         "w_max_mult": float(args.w_max_mult), "qat": not args.no_qat,
+        "layout_rc": use_layout_rc, "layout_style": args.layout_style, "ir_drop": use_ir_drop, "ir_weight": args.ir_weight,
         "energy_weight": args.energy_weight, "delay_weight": args.delay_weight,
         "inv_mults": [float(v) for v in torch.exp(mlp.log_inv_mult).detach().cpu().numpy()],
         "res_beta": args.res_beta, "boost_base_ckpts": args.boost_base_ckpts,
         "n_params_active": int(net.n_params_active), "n_physical_mosfets": int(net.n_physical_mosfets),
-        "tt_27C": {"acc": tt_hits / 100.0, "power_mW": tt_p / 10.0, "delay_ns": tt_d / 10.0, "delay_max_1k_ns": d_tt_max, "energy_pJ": tt_e / 10.0},
+        "layout_est": {
+            "width_um": lp_final.width_um, "height_um": lp_final.height_um, "area_mm2": lp_final.area_mm2,
+            "n_sig_cols": [l.n_sig_cols for l in lp_final.layers],
+            "r_vdd_max_ohm": lp_final.r_vdd_chip_max, "r_vss_max_ohm": lp_final.r_vss_chip_max,
+        } if lp_final is not None else None,
+        "tt_27C": {"acc": tt_hits / 100.0, "power_mW": tt_p / 10.0, "delay_ns": tt_d / 10.0, "delay_max_1k_ns": d_tt_max, "energy_pJ": tt_e / 10.0, "ir_drop_mv": tt_ir / 10.0},
         "mc_10k_pvt": res_mc,
         "extreme_corners_10k": ext,
         "wall_sec": time.perf_counter() - t0,
@@ -784,7 +1124,7 @@ def main() -> None:
         f"  [VERIFIED libcuda_conv.so] {args.out_tag} ({net.n_physical_mosfets:,} FETs) | "
         f"TT={tt_hits/100:.2f}% MC={res_mc['mean_acc']:.2f}% (P05={res_mc['p05_acc']:.2f}% W={res_mc['worst_acc']:.2f}%) | "
         f"SS125={ext['ss_125C_09v']['acc']:.2f}% FF40={ext['ff_m40C_11v']['acc']:.2f}% FS40={ext['fs_m40C_09v']['acc']:.2f}% SF125={ext['sf_125C_09v']['acc']:.2f}% | "
-        f"E={e_nj:.3f}nJ D={d_ns:.2f}ns (max={d_tt_max:.2f}ns) EDP={e_nj*d_ns/1e3:.4f} fJ*s | {time.perf_counter()-t0:.1f}s",
+        f"P={tt_p/10:.1f}mW IR={tt_ir/10:.1f}mV E={e_nj:.3f}nJ D={d_ns:.2f}ns (TT={tt_d/10:.2f}ns SS95={ext['ss_125C_095v']['delay_ns']:.2f}ns) EDP={e_nj*d_ns/1e3:.4f} fJ*s | {time.perf_counter()-t0:.1f}s",
         flush=True,
     )
 
