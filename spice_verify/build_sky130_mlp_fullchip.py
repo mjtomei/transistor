@@ -18,9 +18,12 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import os
 import subprocess
 import time
 from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
 
 import numpy as np
 
@@ -31,8 +34,8 @@ from sim.cuda_conv_sim import CudaConvNet, ConvSpec
 def run_in_eda(cmd: str, work_sub: str, timeout: int = 3600) -> subprocess.CompletedProcess:
     return subprocess.run(
         [
-            "docker", "run", "--rm", "--user", "1000:1000",
-            "-v", "/home/matt/transistor:/work",
+            "docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",
+            "-v", f"{REPO_ROOT}:/work",
             "-w", f"/work/{work_sub}",
             "hpretl/iic-osic-tools:latest", "--skip", "bash", "-lc", cmd,
         ],
@@ -793,9 +796,9 @@ def main() -> None:
     ap.add_argument("--timeout", type=int, default=3600)
     args = ap.parse_args()
 
-    out_dir = Path(args.out_dir)
+    out_dir = Path(args.out_dir).resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
-    work_sub = str(out_dir.relative_to("/home/matt/transistor"))
+    work_sub = str(out_dir.relative_to(REPO_ROOT))
     spec = extract_mlp_spec(args.ckpt)
     cell_base = args.cell_name or f"sky130_mlp{spec['dims'][1]}_chip"
     tcl_str, sch_str, meta = build_magic_tcl_and_sch(
