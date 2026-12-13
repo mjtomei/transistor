@@ -1,0 +1,64 @@
+{
+  "cell_name": "sky130_mlp64_folded",
+  "fold_banks": 1,
+  "layer1_only": false,
+  "dims": [
+    784,
+    64,
+    10
+  ],
+  "vdd": 1.65,
+  "n_logical_mosfets": 7632,
+  "n_physical_fingers": 9298,
+  "n_unique_pcells": 26,
+  "n_ports": 593,
+  "blocks": {
+    "layer_0": {
+      "n_sig_cols": 138,
+      "n_inv_rows": 4,
+      "x_left_um": 1.0,
+      "x_right_um": 1277.6200000000001,
+      "y_bot_um": 0.0,
+      "y_top_um": 957.3
+    },
+    "layer_1": {
+      "n_sig_cols": 48,
+      "n_inv_rows": 2,
+      "x_left_um": 293.2,
+      "x_right_um": 985.42,
+      "y_bot_um": 990.74,
+      "y_top_um": 1182.84
+    },
+    "bridge": {
+      "n_tracks": 32,
+      "y_bot_um": 958.8,
+      "y_top_um": 990.74
+    }
+  },
+  "col_w_um": 7.5,
+  "vout_w_um": 0.7,
+  "max_finger_w_um": 4.0,
+  "spine_w_um": 53.02,
+  "n_m5_trunks": 14,
+  "m5_trunk_w_um": 4.0,
+  "m5_bus_w_um": 40.0,
+  "elapsed_s": 2420.9,
+  "bbox_um": "1 -42 1277.62 1224.84",
+  "magic_drc_total": 0,
+  "netgen_lvs_match": true,
+  "cc_pex_audit": {
+    "exists": true,
+    "n_x": 9298,
+    "n_r": 0,
+    "n_c": 71415
+  },
+  "rc_pex_audit": {
+    "exists": true,
+    "n_x": 9298,
+    "n_r": 57293,
+    "n_c": 103838
+  },
+  "width_um": 1276.62,
+  "height_um": 1266.84,
+  "area_mm2": 1.6173
+}

@@ -66,6 +66,14 @@ typedef struct {
     float out_wire_um;   /* Output node wirelength driven by each neuron (um) */
     float inv_load_cap;  /* Avg downstream gate cap on each inverter output (F) */
     float out_load_cap;  /* Avg downstream gate cap on each neuron output (F) */
+    float c_inv_wire_f;  /* >0: exact layout wire C on inverter output (F) */
+    float r_inv_wire_ohm;/* >0: exact end-to-end wire R on inverter output (Ohm @ 27C) */
+    float c_out_wire_f;  /* >0: exact total layout wire C on neuron output (rail+bridge, F) */
+    float r_out_rail_ohm;/* >0: exact Elmore summing-rail R (0.35*R_rail, Ohm @ 27C) */
+    float c_bridge_f;    /* >0: inter-layer bridge wire C (F) */
+    float r_bridge_ohm;  /* >0: inter-layer bridge wire R (Ohm @ 27C) */
+    float r_pdn_vdd_ohm; /* >0: per-layer effective VDD PDN resistance (Ohm @ 27C) */
+    float r_pdn_vss_ohm; /* >0: per-layer effective VSS PDN resistance (Ohm @ 27C) */
 } ConvLayerDesc;
 
 __device__ __forceinline__ uint32_t chash_u32(uint32_t x) {
@@ -124,6 +132,10 @@ typedef struct {
     float k_slew;         /* Large-signal rail-to-rail slewing factor (default 2.0f for opposite-rail hyperbolic ODE) */
     float delay_scale;    /* Calibrated transient t95 / wave-overlap scale (<=0 -> 1.0f) */
     float tclk_max_alpha; /* Blend in [0, 1] between mean_b and max_b settling delay: (1-a)*mean + a*max */
+    int layout_rc_mode;   /* 0 = legacy 3*sum; 1 = exact L-section Elmore + P90 switching + 4-pole RSS */
+    int pdn_ir_enabled;   /* 1 = enable self-consistent PDN IR-drop feedback (Vdd_eff, Vss_eff) */
+    float r_pdn_vdd_max;  /* Worst-edge VDD PDN resistance (Ohm @ 27C) for reporting IR_max */
+    float r_pdn_vss_max;  /* Worst-edge VSS PDN resistance (Ohm @ 27C) for reporting IR_max */
 } BsimLutConst;
 
 __constant__ BsimLutConst c_lut;
@@ -400,6 +412,8 @@ __global__ void inv_grid_kernel(
     float *xbar_out,
     float *p_stat_pkb,
     float *tau_layer_pkb,
+    const float *dv_vdd_pkb,
+    const float *dv_vss_pkb,
     int p_start, int ch_lo, int ch_hi
 ) {
     int hw_in = desc.h_in * desc.w_in;
@@ -435,6 +449,11 @@ __global__ void inv_grid_kernel(
     float dT = tk - 300.15f;
     float mu_fac = powf(tk / 300.15f, tech.mu_temp_exp);
     float vg = input_per_p ? x_in[pkb * n_in + flat_i] : x_in[(k * B + b) * n_in + flat_i];
+    float dv_vdd = (dv_vdd_pkb != NULL) ? dv_vdd_pkb[pkb] : 0.0f;
+    float dv_vss = (dv_vss_pkb != NULL) ? dv_vss_pkb[pkb] : 0.0f;
+    float vdd_e = fmaxf(vdd - dv_vdd, 0.55f * vdd);
+    float vss_e = fminf(dv_vss, 0.35f * vdd);
+    if (vdd_e - vss_e < 0.40f * vdd) { vdd_e = 0.70f * vdd; vss_e = 0.30f * vdd; }
 
     float wp, lp, wn, ln;
     cget_wl(1, p, param_p, base_lw, base_ll, es_mask, es_sigma, es_seed, perturb_start, perturb_end, tech, &wp, &lp);
@@ -453,12 +472,12 @@ __global__ void inv_grid_kernel(
         r_stub = rw_unit * 2.0f + tech.r_via_ohm * rho_wire[k];
     }
 
-    float vo = 0.5f * vdd, v_lo = 0.0f, v_hi = vdd;
+    float vo = 0.5f * (vdd_e + vss_e), v_lo = vss_e, v_hi = vdd_e;
     float ip = 0.0f, dp = 0.0f, in_c = 0.0f, dn = 0.0f;
     for (int it = 0; it < 24; ++it) {
-        cekv_wire_r(1, vg, vo, vdd, r_stub, r_stub, vth_p, tech.n_slope_p, isp_p, lam_p, ut, vdd, &ip, &dp);
-        cekv_wire_r(0, vg, vo, 0.0f, r_stub, r_stub, vth_n, tech.n_slope_n, isp_n, lam_n, ut, vdd, &in_c, &dn);
-        float F = ip + in_c + tech.gmin * vo;
+        cekv_wire_r(1, vg, vo, vdd_e, r_stub, r_stub, vth_p, tech.n_slope_p, isp_p, lam_p, ut, vdd, &ip, &dp);
+        cekv_wire_r(0, vg, vo, vss_e, r_stub, r_stub, vth_n, tech.n_slope_n, isp_n, lam_n, ut, vdd, &in_c, &dn);
+        float F = ip + in_c + tech.gmin * (vo - vss_e);
         float dF = dp + dn + tech.gmin;
         if (F < 0.0f) { if (vo > v_lo) v_lo = vo; }
         else          { if (vo < v_hi) v_hi = vo; }
@@ -476,8 +495,8 @@ __global__ void inv_grid_kernel(
     if (c_lut.sigma_sim_v > 0.0f && pvt_scale > 0.0f) {
         uint32_t s_seed = pvt_seed + (uint32_t)k * 0x517cc1b7u + (uint32_t)b * 0x9e3779b9u;
         vo += c_lut.sigma_sim_v * crand_normal(s_seed, (uint32_t)(layer_id * 100003 + flat_i), 7u);
-        if (vo < 0.0f) vo = 0.0f;
-        if (vo > vdd) vo = vdd;
+        if (vo < vss_e) vo = vss_e;
+        if (vo > vdd_e) vo = vdd_e;
     }
     xbar_out[pkb * n_in + flat_i] = vo;
     atomicAdd(&p_stat_pkb[pkb], fabsf(ip) * vdd);
@@ -485,19 +504,19 @@ __global__ void inv_grid_kernel(
     /* Real digit-to-digit transition settling (b_prev -> b): skip unmoving pixels!
      * IMPORTANT: Use exact noiseless DC equilibrium vo_eq (where F(vo_eq)=0) in the ODE
      * so quadrature nodes vq = vo_eq + du0*exps[q] NEVER cross F=0 and blow up 1/|Fq|! */
-    float v0 = (vo_eq < 0.5f * vdd) ? vdd : 0.0f;
+    float v0 = (vo_eq < 0.5f * (vdd_e + vss_e)) ? vdd_e : vss_e;
     if (B > 1) {
         int b_prev = (b > 0) ? (b - 1) : (B - 1);
         int prev_base = input_per_p ? ((pk * B + b_prev) * n_in) : ((k * B + b_prev) * n_in);
         float vg_prev = x_in[prev_base + flat_i];
         if (fabsf(vg - vg_prev) < 0.01f * vdd) return;
         /* Fast in-register solve for exact previous inverter output v0 = V_inv(vg_prev) */
-        float p_lo = 0.0f, p_hi = vdd, vp0 = 0.5f * vdd;
+        float p_lo = vss_e, p_hi = vdd_e, vp0 = 0.5f * (vdd_e + vss_e);
         for (int it = 0; it < 16; ++it) {
             float ipp, dpp, inp, dnp;
-            cekv_wire_r(1, vg_prev, vp0, vdd, r_stub, r_stub, vth_p, tech.n_slope_p, isp_p, lam_p, ut, vdd, &ipp, &dpp);
-            cekv_wire_r(0, vg_prev, vp0, 0.0f, r_stub, r_stub, vth_n, tech.n_slope_n, isp_n, lam_n, ut, vdd, &inp, &dnp);
-            float Fp = ipp + inp + tech.gmin * vp0;
+            cekv_wire_r(1, vg_prev, vp0, vdd_e, r_stub, r_stub, vth_p, tech.n_slope_p, isp_p, lam_p, ut, vdd, &ipp, &dpp);
+            cekv_wire_r(0, vg_prev, vp0, vss_e, r_stub, r_stub, vth_n, tech.n_slope_n, isp_n, lam_n, ut, vdd, &inp, &dnp);
+            float Fp = ipp + inp + tech.gmin * (vp0 - vss_e);
             float dFp = dpp + dnp + tech.gmin;
             if (Fp < 0.0f) { if (vp0 > p_lo) p_lo = vp0; }
             else           { if (vp0 < p_hi) p_hi = vp0; }
@@ -515,9 +534,18 @@ __global__ void inv_grid_kernel(
     float c_load_i = (inv_load_layer != NULL) ? inv_load_layer[flat_i] : desc.inv_load_cap;
     float c_tot = cget_cdd(1, lp, tech.c_j_f_per_um) * wp + cget_cdd(0, ln, tech.c_j_f_per_um) * wn + c_load_i;
     float rw_net = 0.0f;
+    float c_wire_inv = 0.0f;
+    float temp_r_mult = fmaxf(0.5f, 1.0f + tech.alpha_metal_temp * dT) * rho_wire[k];
     if (use_wires) {
-        c_tot += tech.c_wire_f_per_um * cap_wire_mult[k] * desc.inv_wire_um;
-        rw_net = rw_unit * desc.inv_wire_um;
+        if (desc.c_inv_wire_f > 0.0f) {
+            c_wire_inv = desc.c_inv_wire_f * cap_wire_mult[k];
+            c_tot += c_wire_inv;
+            rw_net = desc.r_inv_wire_ohm * temp_r_mult;
+        } else {
+            c_wire_inv = tech.c_wire_f_per_um * cap_wire_mult[k] * desc.inv_wire_um;
+            c_tot += c_wire_inv;
+            rw_net = rw_unit * desc.inv_wire_um;
+        }
     }
     const float LN20 = 2.99573227f;
     float scale_m = (c_lut.t_settle_mult > 0.0f) ? (c_lut.t_settle_mult / LN20) : 1.0f;
@@ -533,15 +561,24 @@ __global__ void inv_grid_kernel(
             float uq = du0 * exps[q];
             float vq = vo_eq + uq;
             float ipq, dpq, inq, dnq;
-            cekv_wire_r(1, vg, vq, vdd, r_stub, r_stub, vth_p, tech.n_slope_p, isp_p, lam_p, ut, vdd, &ipq, &dpq);
-            cekv_wire_r(0, vg, vq, 0.0f, r_stub, r_stub, vth_n, tech.n_slope_n, isp_n, lam_n, ut, vdd, &inq, &dnq);
-            float Fq = fabsf(ipq + inq + tech.gmin * vq);
+            cekv_wire_r(1, vg, vq, vdd_e, r_stub, r_stub, vth_p, tech.n_slope_p, isp_p, lam_p, ut, vdd, &ipq, &dpq);
+            cekv_wire_r(0, vg, vq, vss_e, r_stub, r_stub, vth_n, tech.n_slope_n, isp_n, lam_n, ut, vdd, &inq, &dnq);
+            float Fq = fabsf(ipq + inq + tech.gmin * (vq - vss_e));
             float hq = fabsf(uq) / fmaxf(Fq, 1e-15f);
             sum_h += wts[q] * hq;
         }
         r_ode = (LN20 / 12.0f) * sum_h;
     }
-    float tau3 = scale_m * (r_ode + LN20 * rw_net) * c_tot;
+    float tau3;
+    if (c_lut.layout_rc_mode) {
+        /* Only strong rail-to-rail switching inputs govern digital-edge inverter settling (skip faint
+         * grayscale border pixels whose destination vg sits in the inverter's high-gain transition band)! */
+        if (B > 1 && ((vg > 0.30f * vdd && vg < 0.70f * vdd) || fabsf(vo_eq - v0) < 0.45f * (vdd_e - vss_e))) return;
+        float r_drv_1p = r_ode / LN20;
+        tau3 = r_drv_1p * c_tot + rw_net * (0.5f * c_wire_inv + c_load_i);
+    } else {
+        tau3 = scale_m * (r_ode + LN20 * rw_net) * c_tot;
+    }
     if (c_lut.delay_scale > 0.0f) tau3 *= c_lut.delay_scale;
     if (tau3 > tech.t_settle_cap_s) tau3 = tech.t_settle_cap_s;
     atomicMax((unsigned int *)&tau_layer_pkb[pkb], __float_as_uint(tau3));
@@ -578,7 +615,10 @@ __global__ void conv_xbar_kernel(
     float *v_out,
     float *p_stat_pkb,
     float *tau_layer_pkb,
+    float *tau_neuron_pkbo,
     uint8_t *conv_pkb,
+    const float *dv_vdd_pkb,
+    const float *dv_vss_pkb,
     int p_start, int ch_lo, int ch_hi
 ) {
     int pkb_rel = blockIdx.x;
@@ -615,6 +655,11 @@ __global__ void conv_xbar_kernel(
     float mu_fac = powf(tk / 300.15f, tech.mu_temp_exp);
     float dv_gp = dvth_gp[k], dv_gn = dvth_gn[k];
     float db_gp = dbeta_gp[k], db_gn = dbeta_gn[k];
+    float dv_vdd = (dv_vdd_pkb != NULL) ? dv_vdd_pkb[pkb] : 0.0f;
+    float dv_vss = (dv_vss_pkb != NULL) ? dv_vss_pkb[pkb] : 0.0f;
+    float vdd_e = fmaxf(vdd - dv_vdd, 0.55f * vdd);
+    float vss_e = fminf(dv_vss, 0.35f * vdd);
+    if (vdd_e - vss_e < 0.40f * vdd) { vdd_e = 0.70f * vdd; vss_e = 0.30f * vdd; }
 
     float rw_unit = 0.0f, r_via_eff = 0.0f, rd_stub = 0.0f, rs_stub = 0.0f;
     if (use_wires) {
@@ -705,7 +750,7 @@ __global__ void conv_xbar_kernel(
         }
     }
 
-    float vo = 0.5f * vdd, v_lo = 0.0f, v_hi = vdd;
+    float vo = 0.5f * (vdd_e + vss_e), v_lo = vss_e, v_hi = vdd_e;
     int converged = 0;
     float final_g_out = tech.gmin;
     float final_i_vdd = 0.0f;
@@ -722,13 +767,13 @@ __global__ void conv_xbar_kernel(
                 if (sl >= n_slots) break;
                 if (c_ap[sl]) {
                     float ids, dd;
-                    cekv_wire_r(1, c_xbv[sl], vo, vdd, rd_stub, rs_stub,
+                    cekv_wire_r(1, c_xbv[sl], vo, vdd_e, rd_stub, rs_stub,
                                 c_vth_p[sl], tech.n_slope_p, c_isp_p[sl], c_lam_p[sl], ut, vdd, &ids, &dd);
                     f_loc += ids; df_loc += dd; ivdd_loc += fabsf(ids);
                 }
                 if (c_an[sl]) {
                     float ids, dd;
-                    cekv_wire_r(0, c_xv[sl], vo, 0.0f, rd_stub, rs_stub,
+                    cekv_wire_r(0, c_xv[sl], vo, vss_e, rd_stub, rs_stub,
                                 c_vth_n[sl], tech.n_slope_n, c_isp_n[sl], c_lam_n[sl], ut, vdd, &ids, &dd);
                     f_loc += ids; df_loc += dd;
                 }
@@ -742,7 +787,7 @@ __global__ void conv_xbar_kernel(
                 int iy = oy * desc.stride - desc.pad + ky;
                 int ix = ox * desc.stride - desc.pad + kx;
 
-                float x_val = 0.0f, xb_val = vdd;
+                float x_val = vss_e, xb_val = vdd_e;
                 if (iy >= 0 && iy < desc.h_in && ix >= 0 && ix < desc.w_in) {
                     int in_idx = (ci_start + ci_rel) * hw_in + iy * desc.w_in + ix;
                     x_val = x_ptr[in_idx];
@@ -755,7 +800,7 @@ __global__ void conv_xbar_kernel(
                     cget_wl(1, p, mp, base_lw, base_ll, es_mask, es_sigma, es_seed, perturb_start, perturb_end, tech, &w, &l);
                     cresolve_pvt(1, w, l, k, phys_neuron_base + (uint32_t)(2 * f), pvt_seed, pvt_scale,
                                  dT, mu_fac, ut, dv_gp, db_gp, tech, &vth, &isp, &lam);
-                    cekv_wire_r(1, xb_val, vo, vdd, rd_stub, rs_stub, vth, tech.n_slope_p, isp, lam, ut, vdd, &ids, &dd);
+                    cekv_wire_r(1, xb_val, vo, vdd_e, rd_stub, rs_stub, vth, tech.n_slope_p, isp, lam, ut, vdd, &ids, &dd);
                     f_loc += ids; df_loc += dd; ivdd_loc += fabsf(ids);
                     if (it == 0) cj_loc += cget_cdd(1, l, tech.c_j_f_per_um) * w;
                 }
@@ -765,7 +810,7 @@ __global__ void conv_xbar_kernel(
                     cget_wl(0, p, mn, base_lw, base_ll, es_mask, es_sigma, es_seed, perturb_start, perturb_end, tech, &w, &l);
                     cresolve_pvt(0, w, l, k, phys_neuron_base + (uint32_t)(2 * f + 1), pvt_seed, pvt_scale,
                                  dT, mu_fac, ut, dv_gn, db_gn, tech, &vth, &isp, &lam);
-                    cekv_wire_r(0, x_val, vo, 0.0f, rd_stub, rs_stub, vth, tech.n_slope_n, isp, lam, ut, vdd, &ids, &dd);
+                    cekv_wire_r(0, x_val, vo, vss_e, rd_stub, rs_stub, vth, tech.n_slope_n, isp, lam, ut, vdd, &ids, &dd);
                     f_loc += ids; df_loc += dd;
                     if (it == 0) cj_loc += cget_cdd(0, l, tech.c_j_f_per_um) * w;
                 }
@@ -784,7 +829,7 @@ __global__ void conv_xbar_kernel(
                     cget_wl(1, p, mp, base_lw, base_ll, es_mask, es_sigma, es_seed, perturb_start, perturb_end, tech, &w, &l);
                     cresolve_pvt(1, w, l, k, phys_skip_base + (uint32_t)(2 * f), pvt_seed, pvt_scale,
                                  dT, mu_fac, ut, dv_gp, db_gp, tech, &vth, &isp, &lam);
-                    cekv_wire_r(1, sxb_ptr[f], vo, vdd, rd_stub, rs_stub, vth, tech.n_slope_p, isp, lam, ut, vdd, &ids, &dd);
+                    cekv_wire_r(1, sxb_ptr[f], vo, vdd_e, rd_stub, rs_stub, vth, tech.n_slope_p, isp, lam, ut, vdd, &ids, &dd);
                     f_loc += ids; df_loc += dd; ivdd_loc += fabsf(ids);
                     if (it == 0) cj_loc += cget_cdd(1, l, tech.c_j_f_per_um) * w;
                 }
@@ -794,7 +839,7 @@ __global__ void conv_xbar_kernel(
                     cget_wl(0, p, mn, base_lw, base_ll, es_mask, es_sigma, es_seed, perturb_start, perturb_end, tech, &w, &l);
                     cresolve_pvt(0, w, l, k, phys_skip_base + (uint32_t)(2 * f + 1), pvt_seed, pvt_scale,
                                  dT, mu_fac, ut, dv_gn, db_gn, tech, &vth, &isp, &lam);
-                    cekv_wire_r(0, sx_ptr[f], vo, 0.0f, rd_stub, rs_stub, vth, tech.n_slope_n, isp, lam, ut, vdd, &ids, &dd);
+                    cekv_wire_r(0, sx_ptr[f], vo, vss_e, rd_stub, rs_stub, vth, tech.n_slope_n, isp, lam, ut, vdd, &ids, &dd);
                     f_loc += ids; df_loc += dd;
                     if (it == 0) cj_loc += cget_cdd(0, l, tech.c_j_f_per_um) * w;
                 }
@@ -804,15 +849,15 @@ __global__ void conv_xbar_kernel(
         if (lane == 0) {
             if (b_ap) {
                 float ids, dd;
-                cekv_wire_r(1, 0.0f, vo, vdd, rd_stub, rs_stub, b_vth_p, tech.n_slope_p, b_isp_p, b_lam_p, ut, vdd, &ids, &dd);
+                cekv_wire_r(1, vss_e, vo, vdd_e, rd_stub, rs_stub, b_vth_p, tech.n_slope_p, b_isp_p, b_lam_p, ut, vdd, &ids, &dd);
                 f_loc += ids; df_loc += dd; ivdd_loc += fabsf(ids);
             }
             if (b_an) {
                 float ids, dd;
-                cekv_wire_r(0, vdd, vo, 0.0f, rd_stub, rs_stub, b_vth_n, tech.n_slope_n, b_isp_n, b_lam_n, ut, vdd, &ids, &dd);
+                cekv_wire_r(0, vdd_e, vo, vss_e, rd_stub, rs_stub, b_vth_n, tech.n_slope_n, b_isp_n, b_lam_n, ut, vdd, &ids, &dd);
                 f_loc += ids; df_loc += dd;
             }
-            f_loc += tech.gmin * vo;
+            f_loc += tech.gmin * (vo - vss_e);
             df_loc += tech.gmin;
         }
 
@@ -858,8 +903,8 @@ __global__ void conv_xbar_kernel(
         if (c_lut.sigma_sim_v > 0.0f && pvt_scale > 0.0f) {
             uint32_t s_seed = pvt_seed + (uint32_t)k * 0x517cc1b7u + (uint32_t)b * 0x9e3779b9u;
             vo += c_lut.sigma_sim_v * crand_normal(s_seed, (uint32_t)(layer_id * 100003 + out_idx), 8u);
-            if (vo < 0.0f) vo = 0.0f;
-            if (vo > vdd) vo = vdd;
+            if (vo < vss_e) vo = vss_e;
+            if (vo > vdd_e) vo = vdd_e;
         }
         v_out[pkb * n_out + out_idx] = vo;
         atomicAdd(&p_stat_pkb[pkb], final_i_vdd * vdd);
@@ -868,35 +913,134 @@ __global__ void conv_xbar_kernel(
         float c_out_ld = (out_load_layer != NULL) ? out_load_layer[out_idx] : desc.out_load_cap;
         float c_tot = final_c_j + c_out_ld;
         float rw_net = 0.0f;
-        if (use_wires) {
-            c_tot += tech.c_wire_f_per_um * cap_wire_mult[k] * desc.out_wire_um;
-            rw_net = rw_unit * desc.out_wire_um;
-        }
-        float smult = (c_lut.t_settle_mult > 0.0f) ? c_lut.t_settle_mult : 2.995732f;
-        float r_eff = smult / final_g_out + smult * rw_net;
-        if (c_lut.k_slew > 0.0f) {
-            float dv_mid = fabsf(0.5f * vdd - vo_eq);
-            if (dv_mid > 0.05f * vdd && final_f_mid > 1e-15f) {
-                float g_chord = final_f_mid / dv_mid;
-                float r_extra = fmaxf(0.0f, 1.0f / g_chord - 1.0f / final_g_out);
-                r_eff += (0.95f * c_lut.k_slew) * r_extra;
-            }
-        }
-        float tau3 = r_eff * c_tot;
-        /* Skip completely silent dark spatial background pixels (vo_eq < 1% Vdd & negligible current) */
-        int is_dead_bg = (desc.h_out * desc.w_out > 1 && vo_eq < 0.01f * vdd && final_i_vdd < 1e-9f);
-        if (!is_dead_bg) {
+        float temp_r_mult = fmaxf(0.5f, 1.0f + tech.alpha_metal_temp * dT) * rho_wire[k];
+        float tau3;
+        if (c_lut.layout_rc_mode && use_wires && desc.c_out_wire_f > 0.0f) {
+            /* Exact L-section Elmore 1-pole time constant (summing rail + inter-layer bridge!) */
+            float c_wire_tot = desc.c_out_wire_f * cap_wire_mult[k];
+            c_tot += c_wire_tot;
+            float r_rail_e = desc.r_out_rail_ohm * temp_r_mult;
+            float r_br_e = desc.r_bridge_ohm * temp_r_mult;
+            float c_br_e = desc.c_bridge_f * cap_wire_mult[k];
+            tau3 = (1.0f / final_g_out + r_rail_e) * c_tot + r_br_e * (0.5f * c_br_e + c_out_ld);
             if (c_lut.delay_scale > 0.0f) tau3 *= c_lut.delay_scale;
             if (tau3 > tech.t_settle_cap_s) tau3 = tech.t_settle_cap_s;
-            atomicMax((unsigned int *)&tau_layer_pkb[pkb], __float_as_uint(tau3));
+            if (tau_neuron_pkbo != NULL) {
+                tau_neuron_pkbo[pkb * n_out + out_idx] = tau3;
+            } else {
+                atomicMax((unsigned int *)&tau_layer_pkb[pkb], __float_as_uint(tau3));
+            }
+        } else {
+            if (use_wires) {
+                c_tot += (desc.c_out_wire_f > 0.0f ? desc.c_out_wire_f : tech.c_wire_f_per_um * desc.out_wire_um) * cap_wire_mult[k];
+                rw_net = (desc.r_out_rail_ohm > 0.0f) ? (desc.r_out_rail_ohm * temp_r_mult) : (rw_unit * desc.out_wire_um);
+            }
+            float smult = (c_lut.t_settle_mult > 0.0f) ? c_lut.t_settle_mult : 2.995732f;
+            float r_eff = smult / final_g_out + smult * rw_net;
+            if (c_lut.k_slew > 0.0f) {
+                float dv_mid = fabsf(0.5f * (vdd_e + vss_e) - vo_eq);
+                if (dv_mid > 0.05f * vdd && final_f_mid > 1e-15f) {
+                    float g_chord = final_f_mid / dv_mid;
+                    float r_extra = fmaxf(0.0f, 1.0f / g_chord - 1.0f / final_g_out);
+                    r_eff += (0.95f * c_lut.k_slew) * r_extra;
+                }
+            }
+            tau3 = r_eff * c_tot;
+            /* Skip completely silent dark spatial background pixels (vo_eq < 1% Vdd & negligible current) */
+            int is_dead_bg = (desc.h_out * desc.w_out > 1 && vo_eq < 0.01f * vdd && final_i_vdd < 1e-9f);
+            if (!is_dead_bg) {
+                if (c_lut.delay_scale > 0.0f) tau3 *= c_lut.delay_scale;
+                if (tau3 > tech.t_settle_cap_s) tau3 = tech.t_settle_cap_s;
+                atomicMax((unsigned int *)&tau_layer_pkb[pkb], __float_as_uint(tau3));
+            }
         }
+    }
+}
+
+__global__ void reduce_xbar_tau_p90_kernel(
+    int P, int K, int B, int n_out,
+    const float *v_out,
+    const float *tau_neuron_pkbo,
+    const float *vdd_k,
+    float *tau_layer_pkb
+) {
+    int pkb = blockIdx.x * blockDim.x + threadIdx.x;
+    if (pkb >= P * K * B) return;
+    int b = pkb % B;
+    int pk = pkb / B;
+    int k = pk % K;
+    float vdd = vdd_k[k];
+    int b_prev = (B > 1) ? ((b > 0) ? (b - 1) : (B - 1)) : b;
+    int pkb_prev = pk * B + b_prev;
+    const float *vo_cur = &v_out[pkb * n_out];
+    const float *vo_prv = &v_out[pkb_prev * n_out];
+    const float *tn = &tau_neuron_pkbo[pkb * n_out];
+
+    /* Collect switching neurons (|dV| >= 5% Vdd) and compute exact 90th-percentile 1-pole tau! */
+    float vals[256];
+    int cnt = 0;
+    int cap = (n_out < 256) ? n_out : 256;
+    for (int i = 0; i < cap; ++i) {
+        if (B == 1 || fabsf(vo_cur[i] - vo_prv[i]) >= 0.05f * vdd) {
+            vals[cnt++] = tn[i];
+        }
+    }
+    if (cnt == 0) {
+        float mx = 0.0f;
+        for (int i = 0; i < cap; ++i) if (tn[i] > mx) mx = tn[i];
+        tau_layer_pkb[pkb] = mx;
+        return;
+    }
+    /* Selection of k_p90-th smallest via partial insertion sort (cnt <= 64 -> <1us!) */
+    for (int i = 1; i < cnt; ++i) {
+        float key = vals[i];
+        int j = i - 1;
+        while (j >= 0 && vals[j] > key) {
+            vals[j + 1] = vals[j];
+            --j;
+        }
+        vals[j + 1] = key;
+    }
+    int idx90 = (int)floorf(0.95f * (float)(cnt - 1) + 0.5f);
+    if (idx90 >= cnt) idx90 = cnt - 1;
+    tau_layer_pkb[pkb] = vals[idx90];
+}
+
+__global__ void update_pdn_ir_kernel(
+    int P, int K, int B, int n_layers,
+    const float *p_stat_pkb,
+    const float *vdd_k,
+    const float *temp_k,
+    const float *rho_wire,
+    float alpha_metal_temp,
+    float r_vdd_l0, float r_vss_l0,
+    float r_vdd_l1, float r_vss_l1,
+    float r_vdd_l2, float r_vss_l2,
+    float *dv_vdd_lpkb,
+    float *dv_vss_lpkb
+) {
+    int pkb = blockIdx.x * blockDim.x + threadIdx.x;
+    int total = P * K * B;
+    if (pkb >= total) return;
+    int pk = pkb / B;
+    int k = pk % K;
+    float vdd = vdd_k[k];
+    float i_chip = p_stat_pkb[pkb] / fmaxf(vdd, 0.1f);
+    float temp_m = fmaxf(0.5f, 1.0f + alpha_metal_temp * (temp_k[k] - 300.15f)) * rho_wire[k];
+    float rvdd[3] = {r_vdd_l0, r_vdd_l1, r_vdd_l2};
+    float rvss[3] = {r_vss_l0, r_vss_l1, r_vss_l2};
+    for (int l = 0; l < n_layers && l < 3; ++l) {
+        float dvp = fminf(i_chip * rvdd[l] * temp_m, 0.25f * vdd);
+        float dvn = fminf(i_chip * rvss[l] * temp_m, 0.25f * vdd);
+        dv_vdd_lpkb[l * total + pkb] = dvp;
+        dv_vss_lpkb[l * total + pkb] = dvn;
     }
 }
 
 __global__ void conv_edyn_kernel(
     int P, int K, int B, int W_nodes,
     const float *v_pkbw,
-    float c_base_scalar, float wire_um_scalar,
+    float c_base_scalar, float wire_um_scalar, float c_wire_override_f,
     int use_wires, float c_wire_f_per_um, const float *cap_wire_mult,
     float *e_dyn_pk
 ) {
@@ -904,7 +1048,8 @@ __global__ void conv_edyn_kernel(
     int i = blockIdx.y * blockDim.x + threadIdx.x;
     if (pk >= P * K || i >= W_nodes || B <= 1) return;
     int k = pk % K;
-    float ci = c_base_scalar + (use_wires ? (c_wire_f_per_um * cap_wire_mult[k] * wire_um_scalar) : 0.0f);
+    float c_w = (c_wire_override_f > 0.0f) ? c_wire_override_f : (c_wire_f_per_um * wire_um_scalar);
+    float ci = c_base_scalar + (use_wires ? (c_w * cap_wire_mult[k]) : 0.0f);
     if (ci <= 0.0f) return;
 
     float mean = 0.0f;
@@ -1023,8 +1168,18 @@ __global__ void conv_agg_kernel(
             sum_conv += (double)conv_pkb[pkb];
             p_k += (double)p_stat_pkb[pkb];
             double t_kb = 0.0;
-            for (int ly = 0; ly < n_layers_total; ++ly) t_kb += (double)tau_layers_pkb[ly * stride_layer + pkb];
-            if (!c_lut.enabled && t_kb < (double)t_clk_s) t_kb = (double)t_clk_s;
+            if (c_lut.layout_rc_mode) {
+                double s1 = 0.0, s2 = 0.0;
+                for (int ly = 0; ly < n_layers_total; ++ly) {
+                    double tl = (double)tau_layers_pkb[ly * stride_layer + pkb];
+                    s1 += tl;
+                    s2 += tl * tl;
+                }
+                t_kb = s1 + (2.99573227 - 1.0) * sqrt(s2);
+            } else {
+                for (int ly = 0; ly < n_layers_total; ++ly) t_kb += (double)tau_layers_pkb[ly * stride_layer + pkb];
+                if (!c_lut.enabled && t_kb < (double)t_clk_s) t_kb = (double)t_clk_s;
+            }
             d_k += t_kb;
             if (t_kb > max_d_k) max_d_k = t_kb;
         }
@@ -1201,6 +1356,9 @@ typedef struct {
     float *d_temp_k, *d_vdd_k, *d_ut_k, *d_dvth_gn, *d_dvth_gp, *d_dbeta_gn, *d_dbeta_gp;
     float *d_rho_wire, *d_cap_wire_mult;
     float *d_p_stat, *d_tau_layers, *d_e_dyn;
+    float *d_tau_neurons, *d_dv_vdd, *d_dv_vss;
+    size_t cap_tau_neurons;
+    float last_ir_vdd_mv, last_ir_vss_mv;
     uint8_t *d_conv;
     float *d_out_ce, *d_out_std, *d_out_acc, *d_out_wacc, *d_out_conv, *d_out_e, *d_out_p, *d_out_d;
     float *d_out_class_loss;
@@ -1237,7 +1395,22 @@ static void ensure_conv_scratch(CudaConvHandle *h, int P, int K, int B, int n_pa
         cudaMalloc(&h->d_p_stat, (size_t)pkb * sizeof(float));
         cudaMalloc(&h->d_tau_layers, (size_t)(2 * h->n_layers) * pkb * sizeof(float));
         cudaMalloc(&h->d_conv, (size_t)pkb * sizeof(uint8_t));
+        if (h->d_dv_vdd) cudaFree(h->d_dv_vdd);
+        if (h->d_dv_vss) cudaFree(h->d_dv_vss);
+        cudaMalloc(&h->d_dv_vdd, (size_t)(h->n_layers > 3 ? h->n_layers : 3) * pkb * sizeof(float));
+        cudaMalloc(&h->d_dv_vss, (size_t)(h->n_layers > 3 ? h->n_layers : 3) * pkb * sizeof(float));
         h->cap_PKB = pkb;
+    }
+    int max_out_n = 1;
+    for (int l = 0; l < h->n_layers; ++l) {
+        int no = h->layers[l].c_out * h->layers[l].h_out * h->layers[l].w_out;
+        if (no > max_out_n) max_out_n = no;
+    }
+    size_t need_tn = (size_t)pkb * (size_t)max_out_n;
+    if (need_tn > h->cap_tau_neurons) {
+        if (h->d_tau_neurons) cudaFree(h->d_tau_neurons);
+        cudaMalloc(&h->d_tau_neurons, need_tn * sizeof(float));
+        h->cap_tau_neurons = need_tn;
     }
     int in0 = h->layers[0].c_in * h->layers[0].h_in * h->layers[0].w_in;
     if (K * B > h->cap_KB) {
@@ -1582,14 +1755,28 @@ void cuda_conv_eval(
     cudaMemcpy(h->d_rho_wire, rho_wire, (size_t)K * sizeof(float), cudaMemcpyHostToDevice);
     cudaMemcpy(h->d_cap_wire_mult, cap_wire_mult, (size_t)K * sizeof(float), cudaMemcpyHostToDevice);
 
-    cudaMemset(h->d_p_stat, 0, (size_t)pkb * sizeof(float));
-    cudaMemset(h->d_tau_layers, 0, (size_t)(2 * h->n_layers) * pkb * sizeof(float));
-    cudaMemset(h->d_conv, 1, (size_t)pkb * sizeof(uint8_t));
-    cudaMemset(h->d_e_dyn, 0, (size_t)P * K * sizeof(float));
+    int do_ir = (g_h_lut_cached.pdn_ir_enabled && use_wires &&
+                 (h->layers[0].r_pdn_vdd_ohm > 0.0f || h->layers[0].r_pdn_vss_ohm > 0.0f));
+    int n_ir_passes = do_ir ? ((P == 1) ? 3 : 2) : 1;
+    if (do_ir) {
+        cudaMemset(h->d_dv_vdd, 0, (size_t)(h->n_layers > 3 ? h->n_layers : 3) * pkb * sizeof(float));
+        cudaMemset(h->d_dv_vss, 0, (size_t)(h->n_layers > 3 ? h->n_layers : 3) * pkb * sizeof(float));
+    }
 
     const float *cur_x = h->d_x_in;
     float *cur_out = h->d_buf_a;
     float *alt_out = h->d_buf_b;
+
+    for (int ir_pass = 0; ir_pass < n_ir_passes; ++ir_pass) {
+    int is_final_pass = (ir_pass == n_ir_passes - 1);
+    cudaMemset(h->d_p_stat, 0, (size_t)pkb * sizeof(float));
+    cudaMemset(h->d_tau_layers, 0, (size_t)(2 * h->n_layers) * pkb * sizeof(float));
+    cudaMemset(h->d_conv, 1, (size_t)pkb * sizeof(uint8_t));
+    if (is_final_pass) cudaMemset(h->d_e_dyn, 0, (size_t)P * K * sizeof(float));
+
+    cur_x = h->d_x_in;
+    cur_out = h->d_buf_a;
+    alt_out = h->d_buf_b;
     int prefix_frozen = 1; /* Exact P=1 fast path for untouched prefix layers (up to 100x faster!) */
     int active_ch_lo = -1, active_ch_hi = -1; /* Exact partial-channel fast path for block-coordinate Conv2 ES! */
 
@@ -1612,6 +1799,8 @@ void cuda_conv_eval(
         }
         int P_inv = inv_is_frozen ? 1 : P;
         int pkb_inv = P_inv * K * B;
+        const float *dv_vdd_l = (do_ir && ir_pass > 0) ? &h->d_dv_vdd[l * pkb] : NULL;
+        const float *dv_vss_l = (do_ir && ir_pass > 0) ? &h->d_dv_vss[l * pkb] : NULL;
 
         float *xbar_buf = (l == 0 && h->has_skip) ? h->d_xbar_l0 : h->d_xbar_tmp;
         int inv_partial = (!inv_is_frozen && P > 1 && l > 0 && active_ch_lo >= 0 && active_ch_hi <= desc.c_in &&
@@ -1625,6 +1814,7 @@ void cuda_conv_eval(
                 h->d_dvth_gn, h->d_dvth_gp, h->d_dbeta_gn, h->d_dbeta_gp,
                 h->d_rho_wire, h->d_cap_wire_mult, *tech,
                 xbar_buf, h->d_p_stat, &h->d_tau_layers[(2 * l) * pkb],
+                dv_vdd_l, dv_vss_l,
                 0, 0, desc.c_in
             );
             long long n_bcast = (long long)(P - 1) * K * B * n_in;
@@ -1637,6 +1827,7 @@ void cuda_conv_eval(
                 h->d_dvth_gn, h->d_dvth_gp, h->d_dbeta_gn, h->d_dbeta_gp,
                 h->d_rho_wire, h->d_cap_wire_mult, *tech,
                 xbar_buf, h->d_p_stat, &h->d_tau_layers[(2 * l) * pkb],
+                dv_vdd_l, dv_vss_l,
                 1, active_ch_lo, active_ch_hi
             );
         } else {
@@ -1648,15 +1839,18 @@ void cuda_conv_eval(
                 h->d_dvth_gn, h->d_dvth_gp, h->d_dbeta_gn, h->d_dbeta_gp,
                 h->d_rho_wire, h->d_cap_wire_mult, *tech,
                 xbar_buf, h->d_p_stat, &h->d_tau_layers[(2 * l) * pkb],
+                dv_vdd_l, dv_vss_l,
                 0, 0, desc.c_in
             );
         }
 
-        dim3 grd_ed_i(P_inv * K, (n_in + 63) / 64);
-        conv_edyn_kernel<<<grd_ed_i, 64>>>(
-            P_inv, K, B, n_in, xbar_buf, desc.inv_load_cap, desc.inv_wire_um,
-            use_wires, tech->c_wire_f_per_um, h->d_cap_wire_mult, h->d_e_dyn
-        );
+        if (is_final_pass) {
+            dim3 grd_ed_i(P_inv * K, (n_in + 63) / 64);
+            conv_edyn_kernel<<<grd_ed_i, 64>>>(
+                P_inv, K, B, n_in, xbar_buf, desc.inv_load_cap, desc.inv_wire_um, desc.c_inv_wire_f,
+                use_wires, tech->c_wire_f_per_um, h->d_cap_wire_mult, h->d_e_dyn
+            );
+        }
 
         int xbar_is_frozen = (P > 1 && prefix_frozen && perturb_start >= layer_param_end && desc.skip_fan_in == 0);
         int xbar_per_p = !inv_is_frozen;
@@ -1695,6 +1889,7 @@ void cuda_conv_eval(
 
         const float *sk_x = (desc.skip_fan_in > 0) ? h->d_x_in : NULL;
         const float *sk_xb = (desc.skip_fan_in > 0) ? h->d_xbar_l0 : NULL;
+        float *tn_buf = (g_h_lut_cached.layout_rc_mode && is_final_pass && desc.c_out_wire_f > 0.0f) ? h->d_tau_neurons : NULL;
         #define LAUNCH_CONV_XBAR_EX(NSLOTS, PRUN, PSTART, CLO, CHI) do { \
             dim3 _grd((PRUN) * K * B, ((CHI) - (CLO)) * desc.h_out * desc.w_out); \
             conv_xbar_kernel<NSLOTS><<<_grd, 32>>>( \
@@ -1703,7 +1898,8 @@ void cuda_conv_eval(
                 h->d_temp_k, h->d_vdd_k, h->d_ut_k, \
                 h->d_dvth_gn, h->d_dvth_gp, h->d_dbeta_gn, h->d_dbeta_gp, \
                 h->d_rho_wire, h->d_cap_wire_mult, *tech, \
-                cur_out, h->d_p_stat, &h->d_tau_layers[(2 * l + 1) * pkb], h->d_conv, \
+                cur_out, h->d_p_stat, &h->d_tau_layers[(2 * l + 1) * pkb], tn_buf, h->d_conv, \
+                dv_vdd_l, dv_vss_l, \
                 (PSTART), (CLO), (CHI) \
             ); \
         } while (0)
@@ -1725,11 +1921,20 @@ void cuda_conv_eval(
         #undef DISPATCH_XBAR
         #undef LAUNCH_CONV_XBAR_EX
 
-        dim3 grd_ed_o(P_xb * K, (n_out + 63) / 64);
-        conv_edyn_kernel<<<grd_ed_o, 64>>>(
-            P_xb, K, B, n_out, cur_out, desc.out_load_cap, desc.out_wire_um,
-            use_wires, tech->c_wire_f_per_um, h->d_cap_wire_mult, h->d_e_dyn
-        );
+        if (tn_buf != NULL) {
+            int pkb_xb = P_xb * K * B;
+            reduce_xbar_tau_p90_kernel<<<(pkb_xb + 255) / 256, 256>>>(
+                P_xb, K, B, n_out, cur_out, tn_buf, h->d_vdd_k, &h->d_tau_layers[(2 * l + 1) * pkb]
+            );
+        }
+
+        if (is_final_pass) {
+            dim3 grd_ed_o(P_xb * K, (n_out + 63) / 64);
+            conv_edyn_kernel<<<grd_ed_o, 64>>>(
+                P_xb, K, B, n_out, cur_out, desc.out_load_cap, desc.out_wire_um, desc.c_out_wire_f,
+                use_wires, tech->c_wire_f_per_um, h->d_cap_wire_mult, h->d_e_dyn
+            );
+        }
 
         cur_x = cur_out;
         float *tmp = cur_out; cur_out = alt_out; alt_out = tmp;
@@ -1739,6 +1944,19 @@ void cuda_conv_eval(
             P, K, B, 2 * h->n_layers, h->d_p_stat, h->d_tau_layers, h->d_conv, h->d_e_dyn
         );
     }
+    if (do_ir && !is_final_pass) {
+        float rv0 = h->layers[0].r_pdn_vdd_ohm, rs0 = h->layers[0].r_pdn_vss_ohm;
+        float rv1 = (h->n_layers > 1) ? h->layers[1].r_pdn_vdd_ohm : rv0;
+        float rs1 = (h->n_layers > 1) ? h->layers[1].r_pdn_vss_ohm : rs0;
+        float rv2 = (h->n_layers > 2) ? h->layers[2].r_pdn_vdd_ohm : rv1;
+        float rs2 = (h->n_layers > 2) ? h->layers[2].r_pdn_vss_ohm : rs1;
+        update_pdn_ir_kernel<<<(pkb + 255) / 256, 256>>>(
+            P, K, B, h->n_layers, h->d_p_stat, h->d_vdd_k, h->d_temp_k, h->d_rho_wire,
+            tech->alpha_metal_temp, rv0, rs0, rv1, rs1, rv2, rs2,
+            h->d_dv_vdd, h->d_dv_vss
+        );
+    }
+    } /* end ir_pass loop */
 
     int c_final = h->layers[h->n_layers - 1].c_out * h->layers[h->n_layers - 1].h_out * h->layers[h->n_layers - 1].w_out;
     h->last_P = P;
@@ -1762,6 +1980,23 @@ void cuda_conv_eval(
     cudaMemcpy(out_e, h->d_out_e, (size_t)P * sizeof(float), cudaMemcpyDeviceToHost);
     cudaMemcpy(out_p, h->d_out_p, (size_t)P * sizeof(float), cudaMemcpyDeviceToHost);
     cudaMemcpy(out_d, h->d_out_d, (size_t)P * sizeof(float), cudaMemcpyDeviceToHost);
+    if (do_ir && P >= 1) {
+        double mean_vdd = 0.0, mean_tm = 0.0;
+        for (int k = 0; k < K; ++k) {
+            mean_vdd += (double)vdd_k[k];
+            double tm = 1.0 + (double)tech->alpha_metal_temp * ((double)temp_k[k] - 300.15);
+            if (tm < 0.5) tm = 0.5;
+            mean_tm += tm * (double)rho_wire[k];
+        }
+        mean_vdd /= (double)K;
+        mean_tm /= (double)K;
+        double i_mean_a = ((double)out_p[0] * 1e-6) / (mean_vdd > 0.1 ? mean_vdd : 1.0);
+        h->last_ir_vdd_mv = (float)(i_mean_a * (double)g_h_lut_cached.r_pdn_vdd_max * mean_tm * 1e3);
+        h->last_ir_vss_mv = (float)(i_mean_a * (double)g_h_lut_cached.r_pdn_vss_max * mean_tm * 1e3);
+    } else {
+        h->last_ir_vdd_mv = 0.0f;
+        h->last_ir_vss_mv = 0.0f;
+    }
 }
 
 void cuda_conv_adam_step(
@@ -1839,6 +2074,7 @@ void cuda_conv_extract_layer(
             h->d_dvth_gn, h->d_dvth_gp, h->d_dbeta_gn, h->d_dbeta_gp,
             h->d_rho_wire, h->d_cap_wire_mult, *tech,
             h->d_xbar_tmp, h->d_p_stat, &h->d_tau_layers[(2 * l) * pkb],
+            NULL, NULL,
             0, 0, desc.c_in
         );
         dim3 grd_c(pkb, n_out);
@@ -1848,7 +2084,8 @@ void cuda_conv_extract_layer(
             h->d_temp_k, h->d_vdd_k, h->d_ut_k, \
             h->d_dvth_gn, h->d_dvth_gp, h->d_dbeta_gn, h->d_dbeta_gp, \
             h->d_rho_wire, h->d_cap_wire_mult, *tech, \
-            cur_out, h->d_p_stat, &h->d_tau_layers[(2 * l + 1) * pkb], h->d_conv, \
+            cur_out, h->d_p_stat, &h->d_tau_layers[(2 * l + 1) * pkb], NULL, h->d_conv, \
+            NULL, NULL, \
             0, 0, desc.c_out \
         )
         if (desc.fan_in <= 32) { LAUNCH_EXT(1); }
@@ -2000,6 +2237,20 @@ void cuda_conv_set_tclk_blend(float alpha) {
     cudaMemcpyToSymbol(c_lut, &g_h_lut_cached, sizeof(BsimLutConst));
 }
 
+void cuda_conv_set_layout_rc(int layout_rc_mode, int pdn_ir_enabled, float r_pdn_vdd_max, float r_pdn_vss_max) {
+    g_h_lut_cached.layout_rc_mode = layout_rc_mode ? 1 : 0;
+    g_h_lut_cached.pdn_ir_enabled = pdn_ir_enabled ? 1 : 0;
+    g_h_lut_cached.r_pdn_vdd_max = (r_pdn_vdd_max > 0.0f) ? r_pdn_vdd_max : 0.0f;
+    g_h_lut_cached.r_pdn_vss_max = (r_pdn_vss_max > 0.0f) ? r_pdn_vss_max : 0.0f;
+    cudaMemcpyToSymbol(c_lut, &g_h_lut_cached, sizeof(BsimLutConst));
+}
+
+void cuda_conv_get_ir_drop(void *handle, float *out_ir_vdd_mv, float *out_ir_vss_mv) {
+    CudaConvHandle *h = (CudaConvHandle *)handle;
+    if (out_ir_vdd_mv) *out_ir_vdd_mv = h ? h->last_ir_vdd_mv : 0.0f;
+    if (out_ir_vss_mv) *out_ir_vss_mv = h ? h->last_ir_vss_mv : 0.0f;
+}
+
 void cuda_conv_set_training_opts(float cvar_alpha, int ro_param_off, float ro_log_w_min) {
     if (cvar_alpha < 0.0f) cvar_alpha = 0.0f;
     if (cvar_alpha > 1.0f) cvar_alpha = 1.0f;
@@ -2061,6 +2312,9 @@ void cuda_conv_destroy(void *handle) {
     }
     if (h->d_p_stat) cudaFree(h->d_p_stat);
     if (h->d_tau_layers) cudaFree(h->d_tau_layers);
+    if (h->d_tau_neurons) cudaFree(h->d_tau_neurons);
+    if (h->d_dv_vdd) cudaFree(h->d_dv_vdd);
+    if (h->d_dv_vss) cudaFree(h->d_dv_vss);
     if (h->d_e_dyn) cudaFree(h->d_e_dyn);
     if (h->d_conv) cudaFree(h->d_conv);
     if (h->d_out_ce) {

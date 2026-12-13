@@ -1,0 +1,236 @@
+{
+  "baseline_w19": {
+    "ckpt": "w19_asap7_mlp64_ed05.npz",
+    "pdk": "asap7",
+    "layout_style": "standard",
+    "n_physical_mosfets": 8148,
+    "geometry": {
+      "core_width_um": 268.6,
+      "core_height_um": 212.4,
+      "die_height_um": 212.4,
+      "die_area_mm2": 0.057,
+      "n_pwr_trunks": 26,
+      "n_sig_cols": [
+        153,
+        44
+      ],
+      "l0_c_inv_fF": 29.3,
+      "l0_c_rail_fF": 49.7,
+      "l0_c_bridge_fF": 43.9,
+      "l0_c_out_fF": 93.6,
+      "l0_r_rail_elmore_ohm": 74.4,
+      "l0_r_bridge_ohm": 4178.7,
+      "pdn_r_vdd_max_ohm": 0.641,
+      "pdn_r_vss_max_ohm": 0.641
+    },
+    "corners": {
+      "tt_27C": {
+        "pytorch_1k": {
+          "acc_pct": 97.1,
+          "power_mW": 27.17,
+          "delay_ns": 0.854,
+          "energy_pJ": 24.29,
+          "edp_fJ_s": 2.1e-05,
+          "ir_max_mV": 50.6
+        },
+        "cuda_10k": {
+          "acc_pct": 96.95,
+          "power_mW": 27.52,
+          "delay_ns": 0.702,
+          "energy_pJ": 20.32,
+          "edp_fJ_s": 1.4e-05,
+          "ir_max_mV": 50.4
+        }
+      },
+      "ss_125C_090v": {
+        "pytorch_1k": {
+          "acc_pct": 96.7,
+          "power_mW": 13.51,
+          "delay_ns": 1.25,
+          "energy_pJ": 17.75,
+          "edp_fJ_s": 2.2e-05,
+          "ir_max_mV": 35.9
+        },
+        "cuda_10k": {
+          "acc_pct": 96.84,
+          "power_mW": 14.16,
+          "delay_ns": 0.876,
+          "energy_pJ": 13.23,
+          "edp_fJ_s": 1.2e-05,
+          "ir_max_mV": 28.8
+        }
+      },
+      "ff_m40C_110v": {
+        "pytorch_1k": {
+          "acc_pct": 97.4,
+          "power_mW": 52.8,
+          "delay_ns": 0.577,
+          "energy_pJ": 31.75,
+          "edp_fJ_s": 1.8e-05,
+          "ir_max_mV": 71.6
+        },
+        "cuda_10k": {
+          "acc_pct": 97.04,
+          "power_mW": 51.14,
+          "delay_ns": 0.593,
+          "energy_pJ": 31.51,
+          "edp_fJ_s": 1.9e-05,
+          "ir_max_mV": 85.2
+        }
+      },
+      "fs_m40C_090v": {
+        "pytorch_1k": {
+          "acc_pct": 93.5,
+          "power_mW": 17.7,
+          "delay_ns": 1.265,
+          "energy_pJ": 23.27,
+          "edp_fJ_s": 2.9e-05,
+          "ir_max_mV": 28.7
+        },
+        "cuda_10k": {
+          "acc_pct": 94.78,
+          "power_mW": 17.75,
+          "delay_ns": 0.817,
+          "energy_pJ": 15.34,
+          "edp_fJ_s": 1.3e-05,
+          "ir_max_mV": 36.1
+        }
+      },
+      "sf_125C_090v": {
+        "pytorch_1k": {
+          "acc_pct": 96.8,
+          "power_mW": 19.4,
+          "delay_ns": 1.008,
+          "energy_pJ": 20.41,
+          "edp_fJ_s": 2.1e-05,
+          "ir_max_mV": 53.3
+        },
+        "cuda_10k": {
+          "acc_pct": 97.05,
+          "power_mW": 20.06,
+          "delay_ns": 0.788,
+          "energy_pJ": 16.63,
+          "edp_fJ_s": 1.3e-05,
+          "ir_max_mV": 40.9
+        }
+      }
+    }
+  },
+  "t1_retrained": {
+    "ckpt": "t1_asap7_mlp64_rcir.npz",
+    "pdk": "asap7",
+    "layout_style": "standard",
+    "n_physical_mosfets": 8232,
+    "geometry": {
+      "core_width_um": 295.8,
+      "core_height_um": 215.4,
+      "die_height_um": 215.4,
+      "die_area_mm2": 0.0637,
+      "n_pwr_trunks": 29,
+      "n_sig_cols": [
+        168,
+        40
+      ],
+      "l0_c_inv_fF": 30.8,
+      "l0_c_rail_fF": 54.7,
+      "l0_c_bridge_fF": 48.4,
+      "l0_c_out_fF": 103.2,
+      "l0_r_rail_elmore_ohm": 82.0,
+      "l0_r_bridge_ohm": 4547.3,
+      "pdn_r_vdd_max_ohm": 0.656,
+      "pdn_r_vss_max_ohm": 0.656
+    },
+    "corners": {
+      "tt_27C": {
+        "pytorch_1k": {
+          "acc_pct": 95.1,
+          "power_mW": 20.41,
+          "delay_ns": 0.942,
+          "energy_pJ": 20.39,
+          "edp_fJ_s": 1.9e-05,
+          "ir_max_mV": 39.3
+        },
+        "cuda_10k": {
+          "acc_pct": 95.98,
+          "power_mW": 20.66,
+          "delay_ns": 0.817,
+          "energy_pJ": 17.98,
+          "edp_fJ_s": 1.5e-05,
+          "ir_max_mV": 38.7
+        }
+      },
+      "ss_125C_090v": {
+        "pytorch_1k": {
+          "acc_pct": 95.4,
+          "power_mW": 10.21,
+          "delay_ns": 1.38,
+          "energy_pJ": 15.02,
+          "edp_fJ_s": 2.1e-05,
+          "ir_max_mV": 28.0
+        },
+        "cuda_10k": {
+          "acc_pct": 96.04,
+          "power_mW": 10.65,
+          "delay_ns": 1.023,
+          "energy_pJ": 11.8,
+          "edp_fJ_s": 1.2e-05,
+          "ir_max_mV": 22.2
+        }
+      },
+      "ff_m40C_110v": {
+        "pytorch_1k": {
+          "acc_pct": 95.1,
+          "power_mW": 39.51,
+          "delay_ns": 0.64,
+          "energy_pJ": 26.68,
+          "edp_fJ_s": 1.7e-05,
+          "ir_max_mV": 55.5
+        },
+        "cuda_10k": {
+          "acc_pct": 96.02,
+          "power_mW": 38.44,
+          "delay_ns": 0.688,
+          "energy_pJ": 27.77,
+          "edp_fJ_s": 1.9e-05,
+          "ir_max_mV": 65.5
+        }
+      },
+      "fs_m40C_090v": {
+        "pytorch_1k": {
+          "acc_pct": 93.4,
+          "power_mW": 13.74,
+          "delay_ns": 1.375,
+          "energy_pJ": 19.85,
+          "edp_fJ_s": 2.7e-05,
+          "ir_max_mV": 22.6
+        },
+        "cuda_10k": {
+          "acc_pct": 94.63,
+          "power_mW": 13.75,
+          "delay_ns": 0.947,
+          "energy_pJ": 13.94,
+          "edp_fJ_s": 1.3e-05,
+          "ir_max_mV": 28.6
+        }
+      },
+      "sf_125C_090v": {
+        "pytorch_1k": {
+          "acc_pct": 95.1,
+          "power_mW": 14.23,
+          "delay_ns": 1.12,
+          "energy_pJ": 16.84,
+          "edp_fJ_s": 1.9e-05,
+          "ir_max_mV": 40.8
+        },
+        "cuda_10k": {
+          "acc_pct": 96.11,
+          "power_mW": 14.64,
+          "delay_ns": 0.908,
+          "energy_pJ": 14.18,
+          "edp_fJ_s": 1.3e-05,
+          "ir_max_mV": 30.5
+        }
+      }
+    }
+  }
+}
