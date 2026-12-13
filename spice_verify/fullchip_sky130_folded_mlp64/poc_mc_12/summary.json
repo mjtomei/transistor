@@ -1,0 +1,131 @@
+{
+  "model": "sky130_mlp64_folded",
+  "pvt_mc": {
+    "n": 8,
+    "unique_P": 8,
+    "acc_b_pct": 100.0,
+    "acc_ab_pct": 100.0,
+    "t_arg_ns": {
+      "mean": 0.64,
+      "p50": 0.63,
+      "max": 0.87
+    },
+    "t95_ns": {
+      "mean": 2.59,
+      "p50": 2.01,
+      "max": 6.11
+    },
+    "e_t95_pj": {
+      "mean": 299.6,
+      "p50": 292.9,
+      "max": 492.1
+    },
+    "edp_fjs": 0.00078,
+    "p_avg_mw": {
+      "mean": 130.6,
+      "p50": 128.1,
+      "max": 186.2
+    },
+    "ir_b_mv": {
+      "med": 76.9,
+      "max": 116.3
+    },
+    "drift_last2ns_max_mv": 0.02
+  },
+  "ss_worst": {
+    "n": 4,
+    "unique_P": 4,
+    "acc_b_pct": 100.0,
+    "acc_ab_pct": 100.0,
+    "t_arg_ns": {
+      "mean": 1.19,
+      "p50": 1.22,
+      "max": 1.72
+    },
+    "t95_ns": {
+      "mean": 4.39,
+      "p50": 3.76,
+      "max": 7.13
+    },
+    "e_t95_pj": {
+      "mean": 313.8,
+      "p50": 320.7,
+      "max": 348.7
+    },
+    "edp_fjs": 0.00138,
+    "p_avg_mw": {
+      "mean": 78.7,
+      "p50": 87.5,
+      "max": 95.1
+    },
+    "ir_b_mv": {
+      "med": 58.6,
+      "max": 63.2
+    },
+    "drift_last2ns_max_mv": 0.01
+  },
+  "tt_only": {
+    "n": 4,
+    "unique_P": 4,
+    "acc_b_pct": 100.0,
+    "acc_ab_pct": 100.0,
+    "t_arg_ns": {
+      "mean": 0.67,
+      "p50": 0.62,
+      "max": 0.87
+    },
+    "t95_ns": {
+      "mean": 2.36,
+      "p50": 2.4,
+      "max": 2.93
+    },
+    "e_t95_pj": {
+      "mean": 278.7,
+      "p50": 278.4,
+      "max": 308.4
+    },
+    "edp_fjs": 0.00066,
+    "p_avg_mw": {
+      "mean": 123.3,
+      "p50": 128.1,
+      "max": 151.7
+    },
+    "ir_b_mv": {
+      "med": 79.9,
+      "max": 97.8
+    },
+    "drift_last2ns_max_mv": 0.0
+  },
+  "all": {
+    "n": 12,
+    "unique_P": 12,
+    "acc_b_pct": 100.0,
+    "acc_ab_pct": 100.0,
+    "t_arg_ns": {
+      "mean": 0.83,
+      "p50": 0.63,
+      "max": 1.72
+    },
+    "t95_ns": {
+      "mean": 3.19,
+      "p50": 2.83,
+      "max": 7.13
+    },
+    "e_t95_pj": {
+      "mean": 304.4,
+      "p50": 299.3,
+      "max": 492.1
+    },
+    "edp_fjs": 0.00097,
+    "p_avg_mw": {
+      "mean": 113.3,
+      "p50": 98.3,
+      "max": 186.2
+    },
+    "ir_b_mv": {
+      "med": 65.1,
+      "max": 116.3
+    },
+    "drift_last2ns_max_mv": 0.02
+  }
+}
