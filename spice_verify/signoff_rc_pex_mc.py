@@ -32,7 +32,8 @@ from pathlib import Path
 
 import numpy as np
 
-MNIST_NPZ = Path("/home/matt/transistor/spice_verify/mnist_stratified_1000.npz")
+REPO_ROOT = Path(__file__).resolve().parent.parent
+MNIST_NPZ = REPO_ROOT / "spice_verify" / "mnist_stratified_1000.npz"
 
 
 def parse_spice_val(tok: str) -> float:
@@ -50,11 +51,11 @@ def parse_spice_val(tok: str) -> float:
 
 
 def run_in_eda(cmd: str, work_dir: Path, timeout: int = 1800) -> subprocess.CompletedProcess:
-    rel = str(work_dir.resolve().relative_to(Path("/home/matt/transistor").resolve()))
+    rel = str(work_dir.resolve().relative_to(REPO_ROOT))
     return subprocess.run(
         [
             "docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",
-            "-v", "/home/matt/transistor:/work",
+            "-v", f"{REPO_ROOT}:/work",
             "-w", f"/work/{rel}",
             "hpretl/iic-osic-tools:latest", "--skip", "bash", "-lc",
             f"HOME=/tmp {cmd}",
