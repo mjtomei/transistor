@@ -52,6 +52,19 @@ PDK_SPECS = {
         "t_cyc_ns": 2.8,          # Full 2-layer pipeline/cycle time (SS@125C safe)
         "cap_cell_um2": 3.24,     # 1.8 x 1.8 um^2
     },
+    "sky130_vpp02p4": {
+        "vdd_nom": 1.65,
+        "c_u_ff": 4.370,          # Official DRC-legal .mag cell: sky130_fd_pr__cap_vpp_02p4x04p6_m1m2_noshield (2.42x4.59um)
+        "c0_par_ff": 0.270,       # Foundry c0 bottom-plate substrate parasitic per unit cap (capc0_m1 = 0.27 fF)
+        "c_par1_ff": 65.0,        # Post-layout M3 shielded rail + SA gate + reset switch parasitic C
+        "c_par2_ff": 40.0,        # Post-layout L2 output M3 rail + readout parasitic C
+        "sigma_c_unit": 0.0080,   # Official PDK mismatch: 0.0283/sqrt(4.38*2.69*2) = 0.58% + margin -> 0.80%
+        "sigma_vos_mv": 10.0,     # PMOS StrongARM input-referred Pelgrom offset (w=3.36u, l=0.15u -> ~7mV, 10mV conservative)
+        "e_sa_core_fj": 105.0,    # SPICE-measured StrongARM + symmetric buffer core energy
+        "e_sa_clk_fj": 65.0,      # SPICE-measured clock tree energy per neuron
+        "t_cyc_ns": 3.0,          # Full 2-layer cycle time (SS@125C safe)
+        "cap_cell_um2": 11.11,    # 2.42 x 4.59 um^2
+    },
     "asap7": {
         "vdd_nom": 0.70,
         "c_u_ff": 0.290,          # cmom_m2m4 w=0.32u l=0.32u
@@ -95,7 +108,8 @@ def affine_aug(xb: torch.Tensor) -> torch.Tensor:
 
 
 class ChargeDomainMlp(nn.Module):
-    def __init__(self, h_dim: int, k1: int, k2: int, c_par1_u: float, c_par2_u: float, seed: int = 42):
+    def __init__(self, h_dim: int, k1: int, k2: int, c_par1_u: float, c_par2_u: float,
+                 c0_par_frac: float = 0.0, seed: int = 42):
         super().__init__()
         self.h_dim = h_dim
         self.k1 = k1
@@ -104,6 +118,7 @@ class ChargeDomainMlp(nn.Module):
         self.b2_max = k2 * 4
         self.c_par1_u = float(c_par1_u)
         self.c_par2_u = float(c_par2_u)
+        self.c0_par_frac = float(c0_par_frac)
         g = torch.Generator().manual_seed(seed)
         self.W1 = nn.Parameter(torch.randn((784, h_dim), generator=g) * (0.28 * k1))
         self.b1 = nn.Parameter(torch.zeros(h_dim))
@@ -169,8 +184,9 @@ class ChargeDomainMlp(nn.Module):
         b2_eff = b2q if db2 is None else (b2q + db2)
 
         # c_scale models global foundry cap process corner (e.g. +/-15% vs fixed wire C_par)
-        denom1 = c1_rail + (self.c_par1_u / c_scale)
-        denom2 = c2_rail + (self.c_par2_u / c_scale)
+        # Include c0 bottom-plate parasitic fraction (c0_par_frac = c0_par_ff / c_u_ff, e.g. 0.27/4.37=6.18%)!
+        denom1 = c1_rail * (1.0 + self.c0_par_frac) + (self.c_par1_u / c_scale)
+        denom2 = c2_rail * (1.0 + self.c0_par_frac) + (self.c_par2_u / c_scale)
 
         dv1 = (x @ W1_eff + b1_eff) / denom1
         h1 = strongarm_ste(dv1 + vos1, temp=temp) if ste else ((dv1 + vos1) > 0.0).float()
@@ -180,7 +196,7 @@ class ChargeDomainMlp(nn.Module):
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--tech", choices=["sky130", "asap7"], required=True)
+    ap.add_argument("--tech", choices=["sky130", "sky130_vpp02p4", "asap7"], required=True)
     ap.add_argument("--hidden", type=int, default=128)
     ap.add_argument("--keep1", type=float, default=0.08)
     ap.add_argument("--keep2", type=float, default=0.60)
@@ -212,7 +228,8 @@ def main() -> None:
     X_te = torch.tensor(ds.x_test, dtype=torch.float32, device=device)
     y_te = torch.tensor(ds.y_test, dtype=torch.long, device=device)
 
-    model = ChargeDomainMlp(args.hidden, args.k1, args.k2, c_par1_u, c_par2_u, seed=args.seed).to(device)
+    c0_par_frac = spec.get("c0_par_ff", 0.0) / c_u
+    model = ChargeDomainMlp(args.hidden, args.k1, args.k2, c_par1_u, c_par2_u, c0_par_frac=c0_par_frac, seed=args.seed).to(device)
     opt = torch.optim.Adam(model.parameters(), lr=args.lr)
 
     t0 = time.perf_counter()
