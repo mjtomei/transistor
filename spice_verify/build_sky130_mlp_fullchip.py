@@ -526,26 +526,6 @@ def build_magic_tcl_and_sch(
             for ci in range(total_cols):
                 tx = col_x_left(ci) + 0.50
                 tcl += [f"place_ptap {tx:.3f} {y_vss:.3f}", f"place_ntap {tx:.3f} {y_vdd:.3f}"]
-                if L["inv_wn"] > 8.0:
-                    for y_pt2 in (y_n + 0.35 * L["inv_wn"], y_n + 0.70 * L["inv_wn"]):
-                        tcl += [
-                            f"box {tx-0.40:.3f} {y_pt2-0.40:.3f} {tx+0.40:.3f} {y_pt2+0.40:.3f}; paint psd",
-                            f"box {tx-0.15:.3f} {y_pt2-0.15:.3f} {tx+0.15:.3f} {y_pt2+0.15:.3f}; paint psc",
-                            f"box {tx-0.26:.3f} {y_pt2-0.26:.3f} {tx+0.26:.3f} {y_pt2+0.26:.3f}; paint li1",
-                            f"box {tx-0.11:.3f} {y_pt2-0.11:.3f} {tx+0.11:.3f} {y_pt2+0.11:.3f}; paint mcon",
-                            f"box {tx-0.24:.3f} {y_pt2-0.24:.3f} {tx+0.24:.3f} {y_pt2+0.24:.3f}; paint m1",
-                            f"place_via1 {tx:.3f} {y_pt2:.3f}; route_m2_v {tx:.3f} {y_vss:.3f} {y_pt2:.3f}",
-                        ]
-                if L["inv_wp"] > 8.0:
-                    for y_nt2 in (y_p + 0.35 * L["inv_wp"], y_p + 0.70 * L["inv_wp"]):
-                        tcl += [
-                            f"box {tx-0.40:.3f} {y_nt2-0.40:.3f} {tx+0.40:.3f} {y_nt2+0.40:.3f}; paint nsd",
-                            f"box {tx-0.15:.3f} {y_nt2-0.15:.3f} {tx+0.15:.3f} {y_nt2+0.15:.3f}; paint nsc",
-                            f"box {tx-0.26:.3f} {y_nt2-0.26:.3f} {tx+0.26:.3f} {y_nt2+0.26:.3f}; paint li1",
-                            f"box {tx-0.11:.3f} {y_nt2-0.11:.3f} {tx+0.11:.3f} {y_nt2+0.11:.3f}; paint mcon",
-                            f"box {tx-0.24:.3f} {y_nt2-0.24:.3f} {tx+0.24:.3f} {y_nt2+0.24:.3f}; paint m1",
-                            f"place_via1 {tx:.3f} {y_nt2:.3f}; route_m2_v {tx:.3f} {y_nt2:.3f} {y_vdd:.3f}",
-                        ]
                 if max_wn > 8.0:
                     y_pt2 = y_n + 0.5 * max_wn
                     tcl += [

@@ -1,0 +1,88 @@
+{
+  "floorplan": {
+    "pdk": "sky130",
+    "arch": "lc8_k9s4",
+    "grid": "7x7",
+    "alive_tiles": 48,
+    "total_tiles": 49,
+    "max_tile_w_um": 364.4,
+    "max_tile_h_um": 236.0,
+    "chip_w_mm": 2.6915999999999993,
+    "chip_h_mm": 1.987,
+    "chip_area_mm2": 5.348209199999999,
+    "l0_inv_wire_mean_um": 1028.458398744113,
+    "l0_inv_wire_max_um": 1830.1999999999998,
+    "l0_drain_wire_mean_um": 210.44600638977633,
+    "l0_drain_wire_max_um": 364.4,
+    "l0_to_ro_wire_mean_um": 656.2044728434505,
+    "l0_to_ro_wire_max_um": 1100.0,
+    "l_ro_drain_wire_um": 2422.4399999999996,
+    "total_signal_wire_mm": 950.614,
+    "est_total_wire_c_pf": 513.3315600000001,
+    "l0_drain_wire_r_ohm": 178.87910543130988,
+    "l0_inv_wire_r_ohm": 874.1896389324961,
+    "vs_sky130_mlp64": {
+      "l0_drain_wire_reduction_x": 11.404350413544337,
+      "l0_inv_wire_reduction_x": 1.7501923288273435,
+      "area_reduction_x": 1.1910528855153986,
+      "wire_c_reduction_x": 1.0338347402602714
+    },
+    "densest_tile": {
+      "oy": 2,
+      "ox": 2,
+      "n_neurons": 8,
+      "n_sig_cols": 22,
+      "n_used_px": 73,
+      "n_used_p_px": 56,
+      "w_um": 258.4,
+      "h_um": 217.0,
+      "n_fets": 316
+    }
+  },
+  "magic_tile_pex": {
+    "cell_name": "t6_tile_2_2_l1",
+    "tile": [
+      2,
+      2
+    ],
+    "n_neurons": 8,
+    "n_pixels": 73,
+    "n_invs": 56,
+    "rc_returncode": 0,
+    "drc_errors": 0,
+    "lvs_clean": true,
+    "pex_fets": 316,
+    "pex_resistors": 1416,
+    "pex_capacitors": 4544,
+    "pex_total_c_ff": 9972.20253000001,
+    "pex_total_c_pf": 9.97220253000001,
+    "meta": {
+      "cell_name": "t6_tile_2_2_l1",
+      "layer1_only": true,
+      "dims": [
+        73,
+        8,
+        8
+      ],
+      "vdd": 1.65,
+      "n_physical_mosfets": 316,
+      "n_unique_pcells": 20,
+      "n_ports": 85,
+      "blocks": {
+        "layer_1": {
+          "n_sig_cols": 22,
+          "n_inv_rows": 3,
+          "n_chan_tracks": 50,
+          "x_right_um": 360.91999999999996,
+          "y_bot_um": 0.0,
+          "y_top_um": 344.19999999999965
+        }
+      },
+      "col_w_um": 13.88,
+      "n_m5_trunks": 2,
+      "m5_trunk_w_um": 4.0,
+      "m5_bus_w_um": 40.0
+    },
+    "wall_sec": 10.79001973301638
+  }
+}
