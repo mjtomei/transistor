@@ -1,0 +1,18 @@
+{
+  "cell_name": "v2k3_sky130_v120_lc8_k7s3_t3",
+  "n_bands": 4,
+  "dims": [
+    784,
+    433,
+    10
+  ],
+  "vdd": 1.2,
+  "n_logical_mosfets": 11279,
+  "n_physical_fingers": 16047,
+  "n_unique_pcells": 32,
+  "n_ports": 606,
+  "n_seam_tie_tracks": 213,
+  "n_bridge_tracks": 218,
+  "n_l0_m5_trunks": 40,
+  "n_l1_m5_trunks": 30
+}

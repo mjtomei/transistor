@@ -1327,8 +1327,8 @@ def main() -> None:
         ext[cname] = {"acc": ch / 100.0, "delay_ns": cd / 10.0, "energy_pJ": ce / 10.0, "power_mW": cpw / 10.0, "ir_drop_mv": cir / 10.0}
     rn.close()
 
-    out_dir = Path("results")
-    out_dir.mkdir(exist_ok=True)
+    out_dir = Path(args.out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
     np.savez(
         out_dir / f"{args.out_tag}.npz",
         pdk=args.tech, arch=f"mlp_{'_'.join(map(str, args.dims))}", vdd_nom=float(args.vdd),

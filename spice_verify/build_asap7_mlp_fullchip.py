@@ -130,20 +130,108 @@ def pack_horizontal_channel(segments: list[tuple[str, int, int]], margin_nm: int
 def extract_asap7_spec(ckpt_path: str) -> dict:
     ck = np.load(ckpt_path, allow_pickle=True)
     vdd = float(ck["vdd_nom"])
+
+    def to_fins_l(w_um: float, l_um: float) -> tuple[int, int]:
+        nfin = max(1, int(round(w_um / 0.072)))
+        l_nm = int(round(l_um * 1000.0))
+        legal = [20, 24, 28, 36, 60, 80]
+        l_s = min(legal, key=lambda x: abs(x - l_nm))
+        return nfin, l_s
+
+    if "layer_specs_json" in ck:
+        # 2-Layer Locally-Connected (`LC -> FC10`) checkpoint!
+        from spice_verify.verify_t6_conv_spice import decode_t6_npz
+        dec = decode_t6_npz(Path(ckpt_path))
+        if len(dec["layers"]) != 2:
+            raise ValueError(f"Expected 2-layer LC checkpoint, got {len(dec['layers'])} layers")
+        L0_raw, L1_raw = dec["layers"][0], dec["layers"][1]
+        default_vt = str(ck["vt"]) if "vt" in ck else "rvt"
+
+        # Sort alive L0 neurons spatially by (r, c, ch) to minimize vertical wire span!
+        h_out, w_out = int(L0_raw["h_out"]), int(L0_raw["w_out"])
+        hw = h_out * w_out
+        alive_l0 = [
+            i for i, n in enumerate(L0_raw["neurons"])
+            if n.get("alive", True) and (len(n["pmos"]) + len(n["nmos"]) > 0)
+        ]
+        alive_l0.sort(key=lambda idx: ((idx % hw) // w_out, idx % w_out, idx // hw))
+        old_to_new = {orig: new_i for new_i, orig in enumerate(alive_l0)}
+        H = len(alive_l0)
+
+        (wp0, lp0), (wn0, ln0) = L0_raw["inv_per_ch"][0]
+        inv_pf0, inv_pl0 = to_fins_l(float(wp0), float(lp0))
+        inv_nf0, inv_nl0 = to_fins_l(float(wn0), float(ln0))
+        n0_list, up0, un0 = [], set(), set()
+        for new_co, orig_co in enumerate(alive_l0):
+            nr = L0_raw["neurons"][orig_co]
+            pm, nm = [], []
+            for f, w_u, l_u in nr["pmos"]:
+                nf_t, l_nm = to_fins_l(float(w_u), float(l_u))
+                pm.append({"f": int(f), "fins": nf_t, "l_nm": l_nm})
+                up0.add(int(f))
+            for f, w_u, l_u in nr["nmos"]:
+                nf_t, l_nm = to_fins_l(float(w_u), float(l_u))
+                nm.append({"f": int(f), "fins": nf_t, "l_nm": l_nm})
+                un0.add(int(f))
+            bp_fl = to_fins_l(float(nr["bp"][0]), float(nr["bp"][1])) if nr.get("bp") is not None else None
+            bn_fl = to_fins_l(float(nr["bn"][0]), float(nr["bn"][1])) if nr.get("bn") is not None else None
+            n0_list.append({
+                "co": new_co, "vt_n": default_vt, "vt_p": default_vt,
+                "pmos": pm, "nmos": nm, "bp": bp_fl, "bn": bn_fl,
+            })
+
+        (wp1, lp1), (wn1, ln1) = L1_raw["inv_per_ch"][0]
+        inv_pf1, inv_pl1 = to_fins_l(float(wp1), float(lp1))
+        inv_nf1, inv_nl1 = to_fins_l(float(wn1), float(ln1))
+        n1_list, up1, un1 = [], set(), set()
+        for co, nr in enumerate(L1_raw["neurons"]):
+            pm, nm = [], []
+            for f, w_u, l_u in nr["pmos"]:
+                if int(f) not in old_to_new:
+                    continue
+                nf = old_to_new[int(f)]
+                nf_t, l_nm = to_fins_l(float(w_u), float(l_u))
+                pm.append({"f": nf, "fins": nf_t, "l_nm": l_nm})
+                up1.add(nf)
+            for f, w_u, l_u in nr["nmos"]:
+                if int(f) not in old_to_new:
+                    continue
+                nf = old_to_new[int(f)]
+                nf_t, l_nm = to_fins_l(float(w_u), float(l_u))
+                nm.append({"f": nf, "fins": nf_t, "l_nm": l_nm})
+                un1.add(nf)
+            bp_fl = to_fins_l(float(nr["bp"][0]), float(nr["bp"][1])) if nr.get("bp") is not None else None
+            bn_fl = to_fins_l(float(nr["bn"][0]), float(nr["bn"][1])) if nr.get("bn") is not None else None
+            n1_list.append({
+                "co": co, "vt_n": default_vt, "vt_p": default_vt,
+                "pmos": pm, "nmos": nm, "bp": bp_fl, "bn": bn_fl,
+            })
+
+        dims = [int(L0_raw["n_in"]), H, int(L1_raw["n_out"])]
+        layers = [
+            {
+                "li": 0, "din": dims[0], "cout": H,
+                "inv_vt_n": default_vt, "inv_vt_p": default_vt,
+                "inv_pf": inv_pf0, "inv_pl": inv_pl0, "inv_nf": inv_nf0, "inv_nl": inv_nl0,
+                "used_p_in": sorted(up0), "used_n_in": sorted(un0),
+                "neurons": n0_list,
+            },
+            {
+                "li": 1, "din": H, "cout": dims[2],
+                "inv_vt_n": default_vt, "inv_vt_p": default_vt,
+                "inv_pf": inv_pf1, "inv_pl": inv_pl1, "inv_nf": inv_nf1, "inv_nl": inv_nl1,
+                "used_p_in": sorted(up1), "used_n_in": sorted(un1),
+                "neurons": n1_list,
+            },
+        ]
+        return {"vdd": vdd, "dims": dims, "layers": layers}
+
     dims = [int(x) for x in ck["dims"]]
     if len(dims) != 3:
         raise ValueError(f"Expected 2-layer MLP dims [784, H, 10], got {dims}")
     act = ck["active"].astype(bool)
     w_all = np.exp(ck["log_w"].astype(np.float64))
     l_all = np.exp(ck["log_l"].astype(np.float64))
-
-    def to_fins_l(w_um: float, l_um: float) -> tuple[int, int]:
-        nfin = max(1, int(round(w_um / 0.072)))
-        l_nm = int(round(l_um * 1000.0))
-        # Snap to nearest legal ASAP7 length {20, 24, 28, 36, 60, 80}
-        legal = [20, 24, 28, 36, 60, 80]
-        l_s = min(legal, key=lambda x: abs(x - l_nm))
-        return nfin, l_s
 
     inv_vt_n = [str(x) for x in ck["inv_vt_n"].tolist()] if "inv_vt_n" in ck else ["rvt", "rvt"]
     inv_vt_p = [str(x) for x in ck["inv_vt_p"].tolist()] if "inv_vt_p" in ck else ["rvt", "rvt"]
@@ -646,8 +734,9 @@ def build_asap7_chip(
             vdd_rails.append((x_left, x_right, y_vdd, y_vdd_m6))
 
             for ci in range(total_cols):
-                place_tap(col_x_left(ci), y_n, "n", max_nn, y_vss)
-                place_tap(col_x_left(ci), y_p, "p", max_np, y_vdd)
+                if ci % 4 == 0 or ci == total_cols - 1:
+                    place_tap(col_x_left(ci), y_n, "n", max_nn, y_vss)
+                    place_tap(col_x_left(ci), y_p, "p", max_np, y_vdd)
                 if ci % 6 == 0 or ci == total_cols - 1:
                     B.strap_m4_to_wide_m6(col_x_left(ci), y_vss, y_vss_m6, W_M6_PWR)
                     B.strap_m4_to_wide_m6(col_x_left(ci), y_vout, y_vout_m6, W_M6_SIG)
@@ -737,10 +826,10 @@ def build_asap7_chip(
         max_cols = max(c0, c1)
 
         # Inter-layer L0 -> L1 bus using M4 -> V4 -> M5 -> V5 -> M6 (bridge) -> V5 -> M5 (L1 input)!
-        # Put vertical M5 risers right of x_r0 at 72 nm pitch (exact 24nm grid!)
+        # Put vertical M5 risers strictly right of max(x_r0, x_r1) so L0 risers NEVER collide with L1 M5 drops!
         for idx_h, c in enumerate(active_h):
             xr, yv = l0_out_rails[c]
-            xb_m5 = ceil_grid(x_r0 + 96 + idx_h * 72, 24)
+            xb_m5 = ceil_grid(x_right_max + 96 + idx_h * 72, 24)
             yb_m6 = y_bridge_bot + idx_h * BRIDGE_PITCH
             xl1_m5 = l1_in_x[c]
             if f"x_{c}" in l1_chan_map:

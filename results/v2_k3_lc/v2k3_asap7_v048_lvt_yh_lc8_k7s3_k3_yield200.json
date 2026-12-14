@@ -1,0 +1,108 @@
+{
+  "tech": "asap7",
+  "vdd_nom": 0.48,
+  "K": 3,
+  "n_dies": 200,
+  "n_imgs_per_die": 10000,
+  "total_fets_raw": 33010,
+  "per_trunk": [
+    {
+      "ckpt": "results/v2k3_asap7_v048_lvt_yh_lc8_k7s3_t1.npz",
+      "mean_acc": 97.883,
+      "std_acc": 0.1306,
+      "p05_acc": 97.629,
+      "min_acc": 97.28
+    },
+    {
+      "ckpt": "results/v2k3_asap7_v048_lvt_yh_lc8_k7s3_t2.npz",
+      "mean_acc": 97.659,
+      "std_acc": 0.2194,
+      "p05_acc": 97.299,
+      "min_acc": 96.19
+    },
+    {
+      "ckpt": "results/v2k3_asap7_v048_lvt_yh_lc8_k7s3_t3.npz",
+      "mean_acc": 97.633,
+      "std_acc": 0.2063,
+      "p05_acc": 97.24,
+      "min_acc": 96.67
+    }
+  ],
+  "ensemble_acc_mean": 98.499,
+  "ensemble_acc_std": 0.085,
+  "ensemble_acc_p05": 98.35,
+  "ensemble_acc_min": 98.22,
+  "ensemble_acc_max": 98.65,
+  "extreme_3sig_corners": {
+    "tt_27": 98.61,
+    "ss_125": 98.58,
+    "ff_m40": 98.53,
+    "fs_m40": 98.26,
+    "sf_125": 98.34
+  },
+  "ensemble_energy_pJ_mean": 43.57,
+  "ensemble_delay_ns_mean": 0.672,
+  "parametric_yield": {
+    ">=95.0%": {
+      "pass": 200,
+      "n_dies": 200,
+      "yield_pct": 100.0,
+      "ci95_lower_pct": 98.51
+    },
+    ">=96.0%": {
+      "pass": 200,
+      "n_dies": 200,
+      "yield_pct": 100.0,
+      "ci95_lower_pct": 98.51
+    },
+    ">=96.5%": {
+      "pass": 200,
+      "n_dies": 200,
+      "yield_pct": 100.0,
+      "ci95_lower_pct": 98.51
+    },
+    ">=97.0%": {
+      "pass": 200,
+      "n_dies": 200,
+      "yield_pct": 100.0,
+      "ci95_lower_pct": 98.51
+    },
+    ">=97.5%": {
+      "pass": 200,
+      "n_dies": 200,
+      "yield_pct": 100.0,
+      "ci95_lower_pct": 98.51
+    },
+    ">=98.0%": {
+      "pass": 200,
+      "n_dies": 200,
+      "yield_pct": 100.0,
+      "ci95_lower_pct": 98.51
+    },
+    ">=98.2%": {
+      "pass": 200,
+      "n_dies": 200,
+      "yield_pct": 100.0,
+      "ci95_lower_pct": 98.51
+    },
+    ">=98.5%": {
+      "pass": 106,
+      "n_dies": 200,
+      "yield_pct": 53.0,
+      "ci95_lower_pct": 46.94
+    },
+    ">=98.7%": {
+      "pass": 0,
+      "n_dies": 200,
+      "yield_pct": 0.0,
+      "ci95_lower_pct": 0.0
+    },
+    ">=99.0%": {
+      "pass": 0,
+      "n_dies": 200,
+      "yield_pct": 0.0,
+      "ci95_lower_pct": 0.0
+    }
+  },
+  "wall_sec": 42.5
+}

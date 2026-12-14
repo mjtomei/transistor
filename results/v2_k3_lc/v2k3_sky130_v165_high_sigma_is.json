@@ -1,0 +1,175 @@
+{
+  "tech": "sky130",
+  "vdd_nom": 1.65,
+  "vt": null,
+  "K": 3,
+  "ckpts": [
+    "results/v2_k3_lc/v2k3_sky130_v165_lc8_k7s3_t1.npz",
+    "results/v2_k3_lc/v2k3_sky130_v165_lc8_k7s3_t2.npz",
+    "results/v2_k3_lc/v2k3_sky130_v165_lc8_k7s3_t3.npz"
+  ],
+  "n_samples": 200,
+  "weight_mean_sanity": 1.53053,
+  "thresholds": {
+    ">=96.0%": {
+      "raw_fails": 0,
+      "p_fail": 0.0,
+      "se_p_fail": 0.0,
+      "dpm": 0.0,
+      "dpm_se": 0.0,
+      "dpm_95ub": 0.0,
+      "yield_pct": 100.0,
+      "nines": ">8.0",
+      "eff_sigma": 9.0,
+      "boundary_dies": []
+    },
+    ">=96.5%": {
+      "raw_fails": 0,
+      "p_fail": 0.0,
+      "se_p_fail": 0.0,
+      "dpm": 0.0,
+      "dpm_se": 0.0,
+      "dpm_95ub": 0.0,
+      "yield_pct": 100.0,
+      "nines": ">8.0",
+      "eff_sigma": 9.0,
+      "boundary_dies": []
+    },
+    ">=97.0%": {
+      "raw_fails": 0,
+      "p_fail": 0.0,
+      "se_p_fail": 0.0,
+      "dpm": 0.0,
+      "dpm_se": 0.0,
+      "dpm_95ub": 0.0,
+      "yield_pct": 100.0,
+      "nines": ">8.0",
+      "eff_sigma": 9.0,
+      "boundary_dies": []
+    },
+    ">=97.5%": {
+      "raw_fails": 0,
+      "p_fail": 0.0,
+      "se_p_fail": 0.0,
+      "dpm": 0.0,
+      "dpm_se": 0.0,
+      "dpm_95ub": 0.0,
+      "yield_pct": 100.0,
+      "nines": ">8.0",
+      "eff_sigma": 9.0,
+      "boundary_dies": []
+    },
+    ">=98.0%": {
+      "raw_fails": 1,
+      "p_fail": 3.961845868710032e-20,
+      "se_p_fail": 3.9618458687100314e-20,
+      "dpm": 0.0,
+      "dpm_se": 0.0,
+      "dpm_95ub": 0.0,
+      "yield_pct": 100.0,
+      "nines": 15.0,
+      "eff_sigma": 9.0,
+      "boundary_dies": [
+        {
+          "die_idx": 48,
+          "acc_pct": 97.63,
+          "zn_sig": 8.02,
+          "zp_sig": -5.6,
+          "temp_c": 113.8,
+          "vdd_scale": 1.0432,
+          "is_weight": 7.923691737420064e-18
+        }
+      ]
+    },
+    ">=98.2%": {
+      "raw_fails": 2,
+      "p_fail": 3.961933796977617e-20,
+      "se_p_fail": 3.9618454278351456e-20,
+      "dpm": 0.0,
+      "dpm_se": 0.0,
+      "dpm_95ub": 0.0,
+      "yield_pct": 100.0,
+      "nines": 15.0,
+      "eff_sigma": 9.0,
+      "boundary_dies": [
+        {
+          "die_idx": 48,
+          "acc_pct": 97.63,
+          "zn_sig": 8.02,
+          "zp_sig": -5.6,
+          "temp_c": 113.8,
+          "vdd_scale": 1.0432,
+          "is_weight": 7.923691737420064e-18
+        },
+        {
+          "die_idx": 150,
+          "acc_pct": 98.02,
+          "zn_sig": -8.38,
+          "zp_sig": 7.31,
+          "temp_c": 50.3,
+          "vdd_scale": 0.9674,
+          "is_weight": 1.7585653517151563e-22
+        }
+      ]
+    },
+    ">=98.5%": {
+      "raw_fails": 9,
+      "p_fail": 1.3655327944864623e-08,
+      "se_p_fail": 1.3632594665753459e-08,
+      "dpm": 0.014,
+      "dpm_se": 0.014,
+      "dpm_95ub": 0.036,
+      "yield_pct": 99.999999,
+      "nines": 7.86,
+      "eff_sigma": 5.56,
+      "boundary_dies": [
+        {
+          "die_idx": 85,
+          "acc_pct": 98.49,
+          "zn_sig": 4.63,
+          "zp_sig": -3.02,
+          "temp_c": 110.8,
+          "vdd_scale": 1.0133,
+          "is_weight": 2.7265404118459227e-06
+        },
+        {
+          "die_idx": 198,
+          "acc_pct": 98.23,
+          "zn_sig": 5.08,
+          "zp_sig": -4.58,
+          "temp_c": 119.5,
+          "vdd_scale": 0.9812,
+          "is_weight": 1.7798348484761535e-09
+        },
+        {
+          "die_idx": 71,
+          "acc_pct": 98.34,
+          "zn_sig": -4.34,
+          "zp_sig": 5.32,
+          "temp_c": -32.1,
+          "vdd_scale": 1.017,
+          "is_weight": 1.5590042212020623e-09
+        },
+        {
+          "die_idx": 108,
+          "acc_pct": 98.2,
+          "zn_sig": 4.89,
+          "zp_sig": -4.87,
+          "temp_c": 93.5,
+          "vdd_scale": 1.0366,
+          "is_weight": 1.1598203837233315e-09
+        },
+        {
+          "die_idx": 189,
+          "acc_pct": 98.39,
+          "zn_sig": 6.47,
+          "zp_sig": -3.99,
+          "temp_c": -31.4,
+          "vdd_scale": 0.9809,
+          "is_weight": 2.6512174196002632e-11
+        }
+      ]
+    }
+  },
+  "wall_sec": 1028.2
+}

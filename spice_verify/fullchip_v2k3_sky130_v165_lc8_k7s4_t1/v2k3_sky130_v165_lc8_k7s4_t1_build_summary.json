@@ -1,0 +1,47 @@
+{
+  "cell_name": "v2k3_sky130_v165_lc8_k7s4_t1",
+  "ckpt": "results/v2_k3_lc/v2k3_sky130_v165_yh2_lc8_k7s4_t1.npz",
+  "returncode": 0,
+  "wall_s": 2786.3,
+  "drc_total": 0,
+  "lvs_unique_match": true,
+  "bbox_um": [
+    -72.0,
+    -288.12,
+    2929.84,
+    1852.05
+  ],
+  "die_w_um": 3001.84,
+  "die_h_um": 2140.17,
+  "area_mm2": 6.4244,
+  "cc_pex_audit": {
+    "exists": true,
+    "n_x": 12081,
+    "n_r": 0,
+    "n_c": 172521
+  },
+  "rc_pex_audit": {
+    "exists": true,
+    "n_x": 12081,
+    "n_r": 81052,
+    "n_c": 216251
+  },
+  "meta": {
+    "cell_name": "v2k3_sky130_v165_lc8_k7s4_t1",
+    "n_bands": 4,
+    "dims": [
+      784,
+      313,
+      10
+    ],
+    "vdd": 1.65,
+    "n_logical_mosfets": 9646,
+    "n_physical_fingers": 12081,
+    "n_unique_pcells": 31,
+    "n_ports": 652,
+    "n_seam_tie_tracks": 196,
+    "n_bridge_tracks": 175,
+    "n_l0_m5_trunks": 39,
+    "n_l1_m5_trunks": 26
+  }
+}

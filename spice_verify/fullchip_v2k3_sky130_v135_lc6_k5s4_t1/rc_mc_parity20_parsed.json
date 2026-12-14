@@ -1,0 +1,302 @@
+{
+  "cell": "v2k3_sky130_v135_lc6_k5s4_t1",
+  "pdk": "sky130",
+  "vdd_nom": 1.35,
+  "n_dies": 20,
+  "total_die_imgs": 1997,
+  "total_correct": 1950,
+  "agg_acc_pct": 97.65,
+  "mean_acc_pct": 97.65,
+  "std_acc_pct": 1.35,
+  "min_acc_pct": 94.0,
+  "max_acc_pct": 99.0,
+  "dies": [
+    {
+      "die": "d000",
+      "corner": "tt",
+      "temp_c": 27.0,
+      "vdd": 1.32,
+      "n_imgs": 100,
+      "ok": 98,
+      "acc_pct": 98.0,
+      "avg_mgn_mv": 599.8,
+      "misses": [
+        5,
+        99
+      ]
+    },
+    {
+      "die": "d001",
+      "corner": "tt",
+      "temp_c": 27.0,
+      "vdd": 1.4006,
+      "n_imgs": 100,
+      "ok": 98,
+      "acc_pct": 98.0,
+      "avg_mgn_mv": 564.2,
+      "misses": [
+        5,
+        99
+      ]
+    },
+    {
+      "die": "d002",
+      "corner": "tt",
+      "temp_c": 27.0,
+      "vdd": 1.3509,
+      "n_imgs": 100,
+      "ok": 97,
+      "acc_pct": 97.0,
+      "avg_mgn_mv": 650.0,
+      "misses": [
+        5,
+        79,
+        99
+      ]
+    },
+    {
+      "die": "d003",
+      "corner": "ff",
+      "temp_c": 27.0,
+      "vdd": 1.2952,
+      "n_imgs": 97,
+      "ok": 96,
+      "acc_pct": 98.97,
+      "avg_mgn_mv": 595.7,
+      "misses": [
+        5
+      ]
+    },
+    {
+      "die": "d004",
+      "corner": "ss",
+      "temp_c": 27.0,
+      "vdd": 1.4074,
+      "n_imgs": 100,
+      "ok": 98,
+      "acc_pct": 98.0,
+      "avg_mgn_mv": 568.9,
+      "misses": [
+        5,
+        99
+      ]
+    },
+    {
+      "die": "d005",
+      "corner": "fs",
+      "temp_c": 27.0,
+      "vdd": 1.3695,
+      "n_imgs": 100,
+      "ok": 99,
+      "acc_pct": 99.0,
+      "avg_mgn_mv": 527.4,
+      "misses": [
+        5
+      ]
+    },
+    {
+      "die": "d006",
+      "corner": "sf",
+      "temp_c": 27.0,
+      "vdd": 1.4091,
+      "n_imgs": 100,
+      "ok": 94,
+      "acc_pct": 94.0,
+      "avg_mgn_mv": 726.4,
+      "misses": [
+        5,
+        9,
+        26,
+        79,
+        92,
+        99
+      ]
+    },
+    {
+      "die": "d007",
+      "corner": "tt",
+      "temp_c": 27.0,
+      "vdd": 1.3918,
+      "n_imgs": 100,
+      "ok": 98,
+      "acc_pct": 98.0,
+      "avg_mgn_mv": 619.4,
+      "misses": [
+        5,
+        99
+      ]
+    },
+    {
+      "die": "d008",
+      "corner": "tt",
+      "temp_c": 27.0,
+      "vdd": 1.3619,
+      "n_imgs": 100,
+      "ok": 98,
+      "acc_pct": 98.0,
+      "avg_mgn_mv": 562.3,
+      "misses": [
+        5,
+        99
+      ]
+    },
+    {
+      "die": "d009",
+      "corner": "tt",
+      "temp_c": 27.0,
+      "vdd": 1.3812,
+      "n_imgs": 100,
+      "ok": 98,
+      "acc_pct": 98.0,
+      "avg_mgn_mv": 605.5,
+      "misses": [
+        5,
+        99
+      ]
+    },
+    {
+      "die": "d010",
+      "corner": "ff",
+      "temp_c": 27.0,
+      "vdd": 1.3401,
+      "n_imgs": 100,
+      "ok": 98,
+      "acc_pct": 98.0,
+      "avg_mgn_mv": 601.4,
+      "misses": [
+        5,
+        99
+      ]
+    },
+    {
+      "die": "d011",
+      "corner": "ss",
+      "temp_c": 27.0,
+      "vdd": 1.3023,
+      "n_imgs": 100,
+      "ok": 97,
+      "acc_pct": 97.0,
+      "avg_mgn_mv": 648.0,
+      "misses": [
+        5,
+        9,
+        99
+      ]
+    },
+    {
+      "die": "d012",
+      "corner": "fs",
+      "temp_c": 27.0,
+      "vdd": 1.3937,
+      "n_imgs": 100,
+      "ok": 99,
+      "acc_pct": 99.0,
+      "avg_mgn_mv": 478.8,
+      "misses": [
+        5
+      ]
+    },
+    {
+      "die": "d013",
+      "corner": "sf",
+      "temp_c": 27.0,
+      "vdd": 1.3308,
+      "n_imgs": 100,
+      "ok": 94,
+      "acc_pct": 94.0,
+      "avg_mgn_mv": 665.0,
+      "misses": [
+        5,
+        9,
+        26,
+        79,
+        92,
+        99
+      ]
+    },
+    {
+      "die": "d014",
+      "corner": "tt",
+      "temp_c": 27.0,
+      "vdd": 1.3913,
+      "n_imgs": 100,
+      "ok": 98,
+      "acc_pct": 98.0,
+      "avg_mgn_mv": 553.1,
+      "misses": [
+        5,
+        99
+      ]
+    },
+    {
+      "die": "d015",
+      "corner": "tt",
+      "temp_c": 27.0,
+      "vdd": 1.3683,
+      "n_imgs": 100,
+      "ok": 98,
+      "acc_pct": 98.0,
+      "avg_mgn_mv": 605.7,
+      "misses": [
+        5,
+        99
+      ]
+    },
+    {
+      "die": "d016",
+      "corner": "tt",
+      "temp_c": 27.0,
+      "vdd": 1.3956,
+      "n_imgs": 100,
+      "ok": 98,
+      "acc_pct": 98.0,
+      "avg_mgn_mv": 653.7,
+      "misses": [
+        5,
+        99
+      ]
+    },
+    {
+      "die": "d017",
+      "corner": "ff",
+      "temp_c": 27.0,
+      "vdd": 1.2861,
+      "n_imgs": 100,
+      "ok": 98,
+      "acc_pct": 98.0,
+      "avg_mgn_mv": 551.3,
+      "misses": [
+        5,
+        99
+      ]
+    },
+    {
+      "die": "d018",
+      "corner": "ss",
+      "temp_c": 27.0,
+      "vdd": 1.2909,
+      "n_imgs": 100,
+      "ok": 97,
+      "acc_pct": 97.0,
+      "avg_mgn_mv": 538.5,
+      "misses": [
+        5,
+        9,
+        99
+      ]
+    },
+    {
+      "die": "d019",
+      "corner": "fs",
+      "temp_c": 27.0,
+      "vdd": 1.3926,
+      "n_imgs": 100,
+      "ok": 99,
+      "acc_pct": 99.0,
+      "avg_mgn_mv": 508.9,
+      "misses": [
+        5
+      ]
+    }
+  ]
+}

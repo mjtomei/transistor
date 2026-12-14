@@ -51,17 +51,23 @@ def parse_spice_val(tok: str) -> float:
 
 
 def run_in_eda(cmd: str, work_dir: Path, timeout: int = 1800) -> subprocess.CompletedProcess:
+    import uuid
     rel = str(work_dir.resolve().relative_to(REPO_ROOT))
-    return subprocess.run(
-        [
-            "docker", "run", "--rm", "--user", f"{os.getuid()}:{os.getgid()}",
-            "-v", f"{REPO_ROOT}:/work",
-            "-w", f"/work/{rel}",
-            "hpretl/iic-osic-tools:latest", "--skip", "bash", "-lc",
-            f"HOME=/tmp {cmd}",
-        ],
-        capture_output=True, text=True, timeout=timeout,
-    )
+    cname = f"eda_{os.getpid()}_{uuid.uuid4().hex[:8]}"
+    try:
+        return subprocess.run(
+            [
+                "docker", "run", "--rm", "--name", cname, "--user", f"{os.getuid()}:{os.getgid()}",
+                "-v", f"{REPO_ROOT}:/work",
+                "-w", f"/work/{rel}",
+                "hpretl/iic-osic-tools:latest", "--skip", "bash", "-lc",
+                f"HOME=/tmp {cmd}",
+            ],
+            capture_output=True, text=True, timeout=timeout,
+        )
+    except subprocess.TimeoutExpired:
+        subprocess.run(["docker", "rm", "-f", cname], capture_output=True)
+        raise
 
 
 class UnionFind:
@@ -502,6 +508,7 @@ def run_corner_transient_and_irdrop(
             lib_card(pdk, corner, mc=False, simulator="xyce"),
             f".options device temp={temp_c}",
             ".options linsol type=klu tr_partition=0",
+            ".options nonlin maxstep=60 continuation=gmin",
             ".options timeint reltol=2e-3 abstol=1e-10 method=gear",
             f"Vvdd vdd 0 DC {vdd}",
             ".include ../pex_flat_nom.inc",
@@ -512,7 +519,7 @@ def run_corner_transient_and_irdrop(
             ".end",
         ]
         cir_path.write_text("\n".join(lines) + "\n")
-        r = run_in_eda("Xyce -l sim.log sim.cir", run_sub, timeout=1800)
+        r = run_in_eda("Xyce -l sim.log sim.cir", run_sub, timeout=7200)
         elapsed = time.perf_counter() - t_start
         prn_path = run_sub / prn_name
         if r.returncode != 0 or not prn_path.exists():
@@ -672,6 +679,7 @@ def run_mc_die_dc(
         lib_card(pdk, corner, mc=True, simulator="xyce"),
         f".options device temp={temp_c:.2f}",
         ".options linsol type=klu tr_partition=0",
+        ".options nonlin maxstep=60 continuation=gmin",
         ".options samples numsamples=1 sample_type=mc",
         ".sampling useExpr=true",
         f"Vvdd vdd 0 DC {vdd:.5f}",
@@ -728,9 +736,12 @@ def main() -> None:
     ap.add_argument("--n-mc-imgs", type=int, default=100)
     ap.add_argument("--workers", type=int, default=10)
     ap.add_argument("--tran-only", action="store_true")
+    ap.add_argument("--mc-only", action="store_true")
     ap.add_argument("--tran-sim", type=str, choices=["xyce", "ngspice"], default="xyce")
     ap.add_argument("--xyce-check", action="store_true")
     ap.add_argument("--vdd-nom", type=float, default=None)
+    ap.add_argument("--t-win-ns", type=float, default=None)
+    ap.add_argument("--corners", nargs="+", default=None)
     ap.add_argument("--allow-zero-r", action="store_true")
     args = ap.parse_args()
 
@@ -767,37 +778,41 @@ def main() -> None:
             ("ff", 0.0, vdd_nom * 1.10),
             ("ss", 100.0, vdd_nom * 0.90),
         ]
+    if args.corners:
+        cset = {c.lower() for c in args.corners}
+        corners = [x for x in corners if x[0] in cset]
 
     tran_results = {}
-    n_tran_jobs = len(corners) + (1 if args.xyce_check else 0)
-    with ThreadPoolExecutor(max_workers=min(n_tran_jobs, args.workers)) as ex:
-        futs = {
-            ex.submit(
-                run_corner_transient_and_irdrop,
-                info, X_all[:args.n_tran_imgs], Y_all[:args.n_tran_imgs],
-                work_dir, c, t, v, args.n_tran_imgs, None, args.tran_sim
-            ): f"{c}_{int(t)}C"
-            for c, t, v in corners
-        }
-        if args.xyce_check:
-            alt_sim = "ngspice" if args.tran_sim == "xyce" else "xyce"
-            c0, t0, v0 = corners[0]
-            futs[ex.submit(
-                run_corner_transient_and_irdrop,
-                info, X_all[:args.n_tran_imgs], Y_all[:args.n_tran_imgs],
-                work_dir, c0, t0, v0, args.n_tran_imgs, None, alt_sim
-            )] = f"{alt_sim}_{c0}_{int(t0)}C"
-        for fut in as_completed(futs):
-            k = futs[fut]
-            res = fut.result()
-            tran_results[k] = res
-            print(
-                f"  [TRAN {k:14s}] acc={res['acc_pct']:5.1f}% | t95={res['t95_d2d_ns']:.3f}ns | "
-                f"E={res['e_d2d_pj']:.1f}pJ | P={res['p_mw']:.2f}mW | "
-                f"IR_drop={res['total_ir_drop_mv']:.2f}mV (vdd-{res['vdd_drop_mv']:.2f}mV, vss+{res['vss_bounce_mv']:.2f}mV) "
-                f"| {res['elapsed_s']:.1f}s",
-                flush=True,
-            )
+    if not args.mc_only:
+        n_tran_jobs = len(corners) + (1 if args.xyce_check else 0)
+        with ThreadPoolExecutor(max_workers=min(n_tran_jobs, args.workers)) as ex:
+            futs = {
+                ex.submit(
+                    run_corner_transient_and_irdrop,
+                    info, X_all[:args.n_tran_imgs], Y_all[:args.n_tran_imgs],
+                    work_dir, c, t, v, args.n_tran_imgs, args.t_win_ns, args.tran_sim
+                ): f"{c}_{int(t)}C"
+                for c, t, v in corners
+            }
+            if args.xyce_check:
+                alt_sim = "ngspice" if args.tran_sim == "xyce" else "xyce"
+                c0, t0, v0 = corners[0]
+                futs[ex.submit(
+                    run_corner_transient_and_irdrop,
+                    info, X_all[:args.n_tran_imgs], Y_all[:args.n_tran_imgs],
+                    work_dir, c0, t0, v0, args.n_tran_imgs, args.t_win_ns, alt_sim
+                )] = f"{alt_sim}_{c0}_{int(t0)}C"
+            for fut in as_completed(futs):
+                k = futs[fut]
+                res = fut.result()
+                tran_results[k] = res
+                print(
+                    f"  [TRAN {k:14s}] acc={res['acc_pct']:5.1f}% | t95={res['t95_d2d_ns']:.3f}ns | "
+                    f"E={res['e_d2d_pj']:.1f}pJ | P={res['p_mw']:.2f}mW | "
+                    f"IR_drop={res['total_ir_drop_mv']:.2f}mV (vdd-{res['vdd_drop_mv']:.2f}mV, vss+{res['vss_bounce_mv']:.2f}mV) "
+                    f"| {res['elapsed_s']:.1f}s",
+                    flush=True,
+                )
 
     mc_dies = []
     mc_summary = {}
@@ -842,7 +857,7 @@ def main() -> None:
         mc_dies.sort(key=lambda d: d["job_id"])
         accs = np.array([d["acc_pct"] for d in mc_dies])
         ps = np.array([d["p_mw"] for d in mc_dies])
-        p_nom = tran_results[f"{corners[0][0]}_{int(corners[0][1])}C"]["dc_p_mw"]
+        p_nom = tran_results[f"{corners[0][0]}_{int(corners[0][1])}C"]["dc_p_mw"] if tran_results else float(np.median(ps))
         mc_summary = {
             "n_dies": len(mc_dies),
             "n_imgs": args.n_mc_imgs,

@@ -1,0 +1,47 @@
+{
+  "cell_name": "v2k3_asap7_v055_lvt_lc8_k7s3_k3",
+  "pdk": "asap7",
+  "K": 3,
+  "out_spice": "spice_verify/fullchip_v2k3_asap7_v055_lvt_lc8_k7s3_k3/v2k3_asap7_v055_lvt_lc8_k7s3_k3_rc_pex.spice",
+  "n_inputs": 671,
+  "n_outputs": 10,
+  "total_fets": 31029,
+  "total_resistors": 1717059,
+  "total_capacitors": 2214254,
+  "bus_layer": "M8",
+  "macro_pitch_um": 458.74,
+  "bus_r_span_ohm": 108.63,
+  "bus_c_span_ff": 100.922,
+  "ensemble_w_um": 1290.56,
+  "ensemble_h_um": 829.73,
+  "ensemble_area_mm2": 1.0708,
+  "trunks": [
+    {
+      "trunk_idx": 1,
+      "src": "spice_verify/fullchip_v2k3_asap7_v055_lvt_lc8_k7s3_t1/v2k3_asap7_v055_lvt_lc8_k7s3_t1_rc_pex.spice",
+      "n_x": 10937,
+      "n_r": 640735,
+      "n_c": 783325,
+      "w_um": 456.74,
+      "h_um": 825.73
+    },
+    {
+      "trunk_idx": 2,
+      "src": "spice_verify/fullchip_v2k3_asap7_v055_lvt_lc8_k7s3_t2/v2k3_asap7_v055_lvt_lc8_k7s3_t2_rc_pex.spice",
+      "n_x": 10405,
+      "n_r": 575125,
+      "n_c": 748155,
+      "w_um": 427.9,
+      "h_um": 779.74
+    },
+    {
+      "trunk_idx": 3,
+      "src": "spice_verify/fullchip_v2k3_asap7_v055_lvt_lc8_k7s3_t3/v2k3_asap7_v055_lvt_lc8_k7s3_t3_rc_pex.spice",
+      "n_x": 9687,
+      "n_r": 501149,
+      "n_c": 682696,
+      "w_um": 401.92,
+      "h_um": 708.22
+    }
+  ]
+}

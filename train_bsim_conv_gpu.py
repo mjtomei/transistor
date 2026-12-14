@@ -374,6 +374,7 @@ class AnalogBsimConvNet(torch.nn.Module):
         self.n_layers = len(cfgs)
         self.w_max = float(w_max)
         self.w_min_eff = float(w_min_eff)
+        self.pdk = str(pdk)
         g = torch.Generator().manual_seed(seed)
 
         self.in_shapes: list[tuple[int, int, int]] = []
@@ -536,7 +537,14 @@ class AnalogBsimConvNet(torch.nn.Module):
             )  # (c_in, 1, h_in, w_in)
             return folded.reshape(-1)
 
-    def forward(self, x_flat: torch.Tensor, cm: BsimCornerTorch, noise_v: float, quantize_ste: bool = False):
+    def forward(
+        self,
+        x_flat: torch.Tensor,
+        cm: BsimCornerTorch,
+        noise_v: float,
+        quantize_ste: bool = False,
+        pelgrom_scale: float = 0.0,
+    ):
         B = x_flat.shape[0]
         h = x_flat.view(B, 1, 28, 28)
         p_tot = torch.zeros((), device=x_flat.device)
@@ -565,6 +573,24 @@ class AnalogBsimConvNet(torch.nn.Module):
         bp_effs = [q_bias(self.bp[i]) for i in range(self.n_layers)]
         bn_effs = [q_bias(self.bn[i]) for i in range(self.n_layers)]
 
+        # Optional training-time Pelgrom conductance mismatch injection (sigma_rel / sqrt(nf))
+        # Differentiable wrt |W| so the optimizer widens mismatch-sensitive synapses directly!
+        if pelgrom_scale > 0.0:
+            sigma0 = 0.08 if self.pdk == "asap7" else (0.06 if self.pdk == "sky130" else 0.07)
+            s_rel = float(pelgrom_scale) * sigma0
+
+            def apply_pelgrom(t_in: torch.Tensor) -> torch.Tensor:
+                nf_eff = torch.clamp(t_in.abs() / wu, min=1.0)
+                eps = torch.randn_like(t_in)
+                mult = torch.clamp(1.0 + eps * (s_rel / torch.sqrt(nf_eff)), 0.50, 1.50)
+                return t_in * mult
+
+            W_sim = [apply_pelgrom(w) for w in W_effs]
+            bp_sim = [apply_pelgrom(b) for b in bp_effs]
+            bn_sim = [apply_pelgrom(b) for b in bn_effs]
+        else:
+            W_sim, bp_sim, bn_sim = W_effs, bp_effs, bn_effs
+
         # Precompute per-site folded PMOS & NMOS gate widths for every layer
         wp_in_sums = [self._fold_input_load(i, torch.relu(W_effs[i] * self.masks[i])) for i in range(self.n_layers)]
         wn_in_sums = [self._fold_input_load(i, torch.relu(-(W_effs[i] * self.masks[i]))) for i in range(self.n_layers)]
@@ -578,7 +604,7 @@ class AnalogBsimConvNet(torch.nn.Module):
             x_unf = x_unf.transpose(1, 2).contiguous()  # (B, L_pos, C_in * kh * kw)
 
             vo, p_xb, dF = BsimKcl2dFn.apply(
-                x_unf, W_effs[i], self.masks[i], bp_effs[i], bn_effs[i], cm, noise_v, cfg.groups
+                x_unf, W_sim[i], self.masks[i], bp_sim[i], bn_sim[i], cm, noise_v, cfg.groups
             )
             # Reshape vo: (B, L_pos, C_out) -> (B, C_out, H_out, W_out)
             h = vo.transpose(1, 2).contiguous().view(B, c_out, h_out, w_out)
@@ -792,10 +818,59 @@ def export_to_cuda_conv_net(
     return net
 
 
+def compute_conv_base_voltages(ckpt_paths: list[str], x_train: np.ndarray, pdk: str, vdd_nom: float) -> np.ndarray:
+    """Compute exact libcuda_conv.so TT voltages averaged across prior 2L LC/Conv/MLP trunks."""
+    tech = get_pdk(pdk, vdd_nom=vdd_nom)
+    pvt_tt = _make_anchor_pvt(tech, 0.0, 0.0, 27.0, 1.0)
+    v_sum = np.zeros((len(x_train), 10), dtype=np.float32)
+    for cp in ckpt_paths:
+        ck = np.load(cp, allow_pickle=True)
+        if "layer_specs_json" in ck:
+            raw_specs = json.loads(str(ck["layer_specs_json"]))
+            specs = [
+                ConvSpec(
+                    c["c_out"], c["kh"], c["kw"],
+                    stride=c.get("stride", 1), pad=c.get("pad", 0),
+                    groups=c.get("groups", 1),
+                )
+                for c in raw_specs
+            ]
+            net = CudaConvNet.create("base", (1, 28, 28), specs, np.random.default_rng(1), tech=tech)
+            untile_idxs = [
+                li for li, (c, d) in enumerate(zip(raw_specs, net.descs))
+                if c.get("untiled", False) and (d.h_out * d.w_out > 1)
+            ]
+            if untile_idxs:
+                net = net.untile_conv_layers(layer_indices=untile_idxs, untile_invs=False)
+        else:
+            dims = [int(x) for x in ck["dims"]]
+            specs = [ConvSpec(dims[1], 28, 28, stride=1)] + [
+                ConvSpec(dims[i + 1], 1, 1, stride=1) for i in range(1, len(dims) - 1)
+            ]
+            net = CudaConvNet.create("base", (1, 28, 28), specs, np.random.default_rng(1), tech=tech)
+        net.active[:] = ck["active"]
+        net.log_w[:] = ck["log_w"]
+        net.log_l[:] = ck["log_l"]
+        net.refresh_wire_parasitics()
+        rn = CudaConvRunner(net)
+        for s0 in range(0, len(x_train), 2000):
+            s1 = min(s0 + 2000, len(x_train))
+            v_sum[s0:s1] += (
+                rn.extract_layer_features(
+                    len(net.descs), x_train[s0:s1], pvt_tt,
+                    pvt_seed=1, pvt_scale=0.0, use_wires=True,
+                )[0]
+                * float(vdd_nom)
+            )
+        rn.close()
+    return (v_sum / float(len(ckpt_paths))).astype(np.float32)
+
+
 def main() -> None:
     ap = argparse.ArgumentParser()
     ap.add_argument("--tech", choices=["asap7", "ptm65", "sky130"], required=True)
     ap.add_argument("--vdd", type=float, required=True)
+    ap.add_argument("--vt", type=str, default=None, help="Optional VT flavor for asap7/sky130 (e.g. lvt, slvt, rvt)")
     ap.add_argument("--arch", choices=sorted(CONV_ARCH_ZOO.keys()), required=True)
     ap.add_argument("--keep", type=float, nargs="+", required=True)
     ap.add_argument("--epochs", type=int, default=45)
@@ -808,7 +883,15 @@ def main() -> None:
     ap.add_argument("--l-syn-p", type=float, default=None)
     ap.add_argument("--no-qat", action="store_true")
     ap.add_argument("--sigma-sim-mv", type=float, default=3.0)
+    ap.add_argument("--train-noise-mv", type=float, default=-1.0, help="Training node/input noise (mV RMS); <0 uses legacy 15*vdd/0.70")
+    ap.add_argument("--train-pelgrom-scale", type=float, default=0.0, help="Training Pelgrom mismatch multiplier (0=off, e.g. 1.25-1.5 for yield hardening)")
+    ap.add_argument("--corner-skew-boost", type=int, default=1, help="Sampling multiplicity for skewed FS/SF corners during training (default 1)")
     ap.add_argument("--affine-aug", action="store_true")
+    ap.add_argument("--boost-base-ckpts", type=str, nargs="*", default=[])
+    ap.add_argument("--res-beta", type=float, default=0.0, help="Passive wire-shorted ensemble weight for base trunks (e.g. 0.5 for K=2, 0.667 for K=3)")
+    ap.add_argument("--boost-gamma", type=float, default=3.0)
+    ap.add_argument("--boost-mix", type=float, default=0.55)
+    ap.add_argument("--boost-max-ratio", type=float, default=30.0)
     ap.add_argument("--test-corners", type=int, default=20)
     ap.add_argument("--seed", type=int, default=42)
     ap.add_argument("--out-dir", type=str, default="results")
@@ -822,7 +905,12 @@ def main() -> None:
     torch.manual_seed(args.seed)
     np.random.seed(args.seed)
 
-    bank_path = BANK_MAP[args.tech]
+    if args.vt and args.tech == "asap7" and args.vt != "rvt":
+        bank_path = f"sim/bsim_luts_multivt/bsim_lut_v2_bank_asap7_{args.vt}.npz"
+    elif args.vt and args.tech == "sky130" and args.vt != "lvt":
+        bank_path = f"sim/bsim_luts_multivt/bsim_lut_v2_bank_sky130_{args.vt}.npz"
+    else:
+        bank_path = BANK_MAP[args.tech]
     set_bsim_lut(bank_path, sigma_sim_v=args.sigma_sim_mv * 1e-3, t_settle_mult=LN20)
     set_tclk_blend(0.0)
 
@@ -833,6 +921,31 @@ def main() -> None:
     )
     w_max = float(args.w_max_mult * cm_tt.wu)
     w_min_eff = float(0.80 * cm_tt.wu)
+
+    base_v_tr_t = None
+    ada_w_tr_t = None
+    if args.boost_base_ckpts and args.res_beta > 0.0:
+        print(
+            f"Computing exact libcuda_conv.so base voltages & AdaBoost weights from {len(args.boost_base_ckpts)} ckpts "
+            f"(res_beta={args.res_beta:.3f}, gamma={args.boost_gamma:.1f})...",
+            flush=True,
+        )
+        bv = compute_conv_base_voltages(args.boost_base_ckpts, ds.x_train, args.tech, args.vdd)
+        base_v_tr_t = torch.tensor(bv, device=device)
+        y_np = ds.y_train.astype(np.int64)
+        v_norm = bv / args.vdd
+        v_true = v_norm[np.arange(len(y_np)), y_np]
+        v_masked = v_norm.copy()
+        v_masked[np.arange(len(y_np)), y_np] = -1e9
+        margin = v_true - v_masked.max(axis=1)
+        w_exp = np.exp(-args.boost_gamma * np.clip(margin, -0.5, 0.5))
+        w_exp = np.clip(w_exp / np.mean(w_exp), 1.0 / args.boost_max_ratio, args.boost_max_ratio)
+        w_mix = (1.0 - args.boost_mix) + args.boost_mix * (w_exp / np.mean(w_exp))
+        ada_w_tr_t = torch.tensor(w_mix.astype(np.float32), device=device)
+        print(
+            f"  Base train acc={(bv.argmax(1)==y_np).mean()*100:.2f}% | AdaBoost w=[{w_mix.min():.2f}, {w_mix.max():.2f}]",
+            flush=True,
+        )
 
     X_tr = torch.tensor((ds.x_train * args.vdd).astype(np.float32), device=device)
     y_tr = torch.tensor(ds.y_train.astype(np.int64), device=device)
@@ -847,13 +960,18 @@ def main() -> None:
     opt = torch.optim.Adam(model.parameters(), lr=args.lr)
 
     N = len(X_tr)
-    noise_v = 0.015 * args.vdd / 0.70
+    noise_v = (args.train_noise_mv * 1e-3) if args.train_noise_mv >= 0.0 else (0.015 * args.vdd / 0.70)
+    out_noise_v = (0.5 * noise_v) if args.train_noise_mv > 0.0 else 0.0
+    train_pool = list(corner_pool)
+    if args.corner_skew_boost > 1 and len(corner_pool) >= 7:
+        for _ in range(args.corner_skew_boost - 1):
+            train_pool.extend([corner_pool[5], corner_pool[6]])  # FS & SF skewed corners
     logit_scale = 15.0
 
     print(
         f"\n=== [T6 LOCAL-RF/CONV MATCHED-L GPU BSIM BACKPROP] {args.out_tag} | {args.tech.upper()}@{args.vdd:.2f}V | "
         f"arch={args.arch} keep={args.keep} L_syn=({cm_tt.l_syn_n_val:.3f}n,{cm_tt.l_syn_p_val:.3f}p)um | "
-        f"ew={args.energy_weight} dw={args.delay_weight} ===",
+        f"ew={args.energy_weight} dw={args.delay_weight} | noise={noise_v*1e3:.1f}mV pelg={args.train_pelgrom_scale:.2f} skew_x={args.corner_skew_boost} ===",
         flush=True,
     )
     t0 = time.perf_counter()
@@ -881,16 +999,31 @@ def main() -> None:
         perm = torch.randperm(N, device=device)
         for s0 in range(0, N - args.batch_size + 1, args.batch_size):
             idx = perm[s0 : s0 + args.batch_size]
-            cm = corner_pool[int(np.random.randint(0, len(corner_pool)))]
+            cm = train_pool[int(np.random.randint(0, len(train_pool)))]
             xb = X_tr[idx] * (cm.vdd / args.vdd)
             if args.affine_aug and np.random.random() < 0.75:
                 xb = random_affine_batch_torch(xb)
             yb = y_tr[idx]
 
             opt.zero_grad()
-            vo, p_tot, d_tot, e_tot = model(xb, cm, noise_v=noise_v, quantize_ste=use_qat)
-            logits = (vo / cm.vdd - 0.5) * logit_scale
-            loss = F.cross_entropy(logits, yb)
+            vo, p_tot, d_tot, e_tot = model(
+                xb, cm, noise_v=noise_v, quantize_ste=use_qat,
+                pelgrom_scale=args.train_pelgrom_scale,
+            )
+            if out_noise_v > 0.0:
+                vo = vo + torch.randn_like(vo) * out_noise_v
+            if base_v_tr_t is not None and args.res_beta > 0.0:
+                v_base_b = base_v_tr_t[idx] * (cm.vdd / args.vdd)
+                vo_ens = args.res_beta * v_base_b + (1.0 - args.res_beta) * vo
+                logits_ens = (vo_ens / cm.vdd - 0.5) * logit_scale
+                logits_self = (vo / cm.vdd - 0.5) * logit_scale
+                ce_ens = F.cross_entropy(logits_ens, yb, reduction="none")
+                ce_self = F.cross_entropy(logits_self, yb, reduction="none")
+                w_b = ada_w_tr_t[idx]
+                loss = 0.65 * (ce_ens * w_b).mean() + 0.35 * (ce_self * w_b).mean()
+            else:
+                logits = (vo / cm.vdd - 0.5) * logit_scale
+                loss = F.cross_entropy(logits, yb)
             if ew_cur > 0.0:
                 loss = loss + ew_cur * torch.log(e_tot * 1e12 + 1e-6)
             if dw_cur > 0.0:
@@ -978,6 +1111,7 @@ def main() -> None:
     np.savez(
         out_dir / f"{args.out_tag}.npz",
         pdk=args.tech,
+        vt=args.vt or ("lvt" if args.tech == "sky130" else "rvt"),
         arch=args.arch,
         vdd_nom=float(args.vdd),
         layer_specs_json=layer_specs_json,

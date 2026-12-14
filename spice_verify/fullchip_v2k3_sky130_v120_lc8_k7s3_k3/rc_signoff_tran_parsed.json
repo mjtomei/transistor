@@ -1,0 +1,80 @@
+{
+  "cell": "v2k3_sky130_v120_lc8_k7s3_k3",
+  "pdk": "sky130",
+  "vdd_nom": 1.2,
+  "slot_ns": 16.0,
+  "corners": {
+    "ss_125C": {
+      "vdd_corner": 1.08,
+      "t_max_ns": 20.16,
+      "imgs": [
+        {
+          "img": 0,
+          "truth": 0,
+          "pred": 0,
+          "ok": true,
+          "win_ns": 16.0,
+          "mgn_mv": 602.7,
+          "drift_1ns_mv": 0.0,
+          "targ_ns": 0.0,
+          "t95_ns": 0.0,
+          "e_t95_nj": 0.0,
+          "e_win_nj": 2.83,
+          "ir_vdd_mv": 13.14,
+          "ir_vss_mv": 19.43
+        },
+        {
+          "img": 1,
+          "truth": 1,
+          "pred": 0,
+          "ok": false,
+          "win_ns": 4.16,
+          "mgn_mv": 130.8,
+          "drift_1ns_mv": 164.62,
+          "targ_ns": 0.0,
+          "t95_ns": 3.965,
+          "e_t95_nj": 0.733,
+          "e_win_nj": 0.75,
+          "ir_vdd_mv": 25.83,
+          "ir_vss_mv": 20.31
+        }
+      ]
+    },
+    "tt_27C": {
+      "vdd_corner": 1.2,
+      "t_max_ns": 18.38,
+      "imgs": [
+        {
+          "img": 0,
+          "truth": 0,
+          "pred": 0,
+          "ok": true,
+          "win_ns": 16.0,
+          "mgn_mv": 727.1,
+          "drift_1ns_mv": 0.0,
+          "targ_ns": 0.0,
+          "t95_ns": 0.0,
+          "e_t95_nj": 0.0,
+          "e_win_nj": 5.363,
+          "ir_vdd_mv": 24.89,
+          "ir_vss_mv": 30.28
+        },
+        {
+          "img": 1,
+          "truth": 1,
+          "pred": 0,
+          "ok": false,
+          "win_ns": 2.38,
+          "mgn_mv": 221.6,
+          "drift_1ns_mv": 166.52,
+          "targ_ns": 0.0,
+          "t95_ns": 2.186,
+          "e_t95_nj": 0.845,
+          "e_win_nj": 0.88,
+          "ir_vdd_mv": 40.32,
+          "ir_vss_mv": 32.09
+        }
+      ]
+    }
+  }
+}
