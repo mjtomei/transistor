@@ -1,0 +1,36 @@
+{
+  "cell_name": "v2k3_asap7_v035_slvt_lc8_k7s3_t1",
+  "layer1_only": false,
+  "dims": [
+    784,
+    355,
+    10
+  ],
+  "vdd": 0.35,
+  "n_physical_finfets": 12728,
+  "n_ports": 640,
+  "col_w_nm": 1296,
+  "n_pwr_alleys": 42,
+  "width_um": 460.032,
+  "height_um": 808.032,
+  "area_um2": 371720.58,
+  "area_mm2": 0.371721,
+  "blocks": {
+    "layer_0": {
+      "n_sig_cols": 154,
+      "n_inv_rows": 4,
+      "n_chan_tracks": 567,
+      "x_right_nm": 269856,
+      "y_bot_nm": 0,
+      "y_top_nm": 713880
+    },
+    "layer_1": {
+      "n_sig_cols": 249,
+      "n_inv_rows": 2,
+      "n_chan_tracks": 324,
+      "x_right_nm": 434496,
+      "y_bot_nm": 748440,
+      "y_top_nm": 803088
+    }
+  }
+}

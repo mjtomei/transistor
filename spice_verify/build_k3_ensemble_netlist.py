@@ -37,12 +37,12 @@ METAL_BUS_PARAMS = {
         "macro_gap_um": 20.0,
     },
     "asap7": {
-        "layer": "M7",
-        "width_um": 0.16,
-        "r_sq_ohm": 0.55,
-        "c_gnd_ff_per_um": 0.20,
-        "cc_adj_ff_per_um": 0.06,
-        "via_tap_ohm": 2.5,
+        "layer": "M8",
+        "width_um": 0.608,
+        "r_sq_ohm": 0.14,
+        "c_gnd_ff_per_um": 0.22,
+        "cc_adj_ff_per_um": 0.05,
+        "via_tap_ohm": 1.5,
         "macro_gap_um": 2.0,
     },
 }

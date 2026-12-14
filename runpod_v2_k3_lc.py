@@ -40,6 +40,13 @@ POD_PDK = {
     "v2k3-asap055-lvt-yh": "asap7_lvt",
     "v2k3-yh-sweep-sky135": "sky130_lvt",
     "v2k3-yh-sweep-asap055": "asap7_lvt",
+    "v2k3-tier-sky165": "sky130_lvt",
+    "v2k3-tier-sky135": "sky130_lvt",
+    "v2k3-tier-asap070": "asap7_rvt",
+    "v2k3-tier-asap055": "asap7_lvt",
+    "v2k3-lowvdd-sky130": "sky130_lvt",
+    "v2k3-lowvdd-asap7-lvt": "asap7_lvt",
+    "v2k3-lowvdd-asap7-slvt": "asap7_slvt",
 }
 
 
@@ -119,6 +126,70 @@ echo "POD_COMPLETE_{tag_pfx}"
 """
 
 
+def make_tier_block(
+    tech: str,
+    vdd: float,
+    arch: str,
+    keep: tuple[float, float],
+    ssim: float,
+    ew: float,
+    dw: float,
+    seed_base: int,
+    tag_pfx: str,
+    vt: str | None = None,
+    train_noise_mv: float = -1.0,
+    train_pelgrom_scale: float = 0.0,
+    corner_skew_boost: int = 1,
+    epochs: int = 65,
+) -> str:
+    vt_flag = f" --vt {vt}" if vt else ""
+    yh_flags = ""
+    if train_noise_mv >= 0.0:
+        yh_flags += f" --train-noise-mv {train_noise_mv:.1f}"
+    if train_pelgrom_scale > 0.0:
+        yh_flags += f" --train-pelgrom-scale {train_pelgrom_scale:.2f}"
+    if corner_skew_boost > 1:
+        yh_flags += f" --corner-skew-boost {corner_skew_boost:d}"
+    base = (
+        f"python3 -u train_bsim_conv_gpu.py --tech {tech} --vdd {vdd:.2f}{vt_flag} "
+        f"--arch {arch} --keep {keep[0]:.2f} {keep[1]:.2f} --w-max-mult 24.0 "
+        f"--sigma-sim-mv {ssim:.1f}{yh_flags} --epochs {epochs} --batch-size 256 --lr 0.015 "
+        f"--energy-weight {ew:.3f} --delay-weight {dw:.3f} "
+        f"--affine-aug --test-corners 20 --out-dir results"
+    )
+    t1, t2, t3 = f"{tag_pfx}_t1", f"{tag_pfx}_t2", f"{tag_pfx}_t3"
+    return f"""
+echo "=== [{arch} K=3 TRUNK 1] {t1} ==="
+{base} --seed {seed_base+1} --out-tag {t1}
+
+echo "=== [{arch} K=3 TRUNK 2 (AdaBoost res_beta=0.500)] {t2} ==="
+{base} --boost-base-ckpts results/{t1}.npz --res-beta 0.500 --boost-gamma 3.0 --boost-mix 0.55 --seed {seed_base+2} --out-tag {t2}
+
+echo "=== [{arch} K=3 TRUNK 3 (AdaBoost res_beta=0.667)] {t3} ==="
+{base} --boost-base-ckpts results/{t1}.npz results/{t2}.npz --res-beta 0.667 --boost-gamma 3.0 --boost-mix 0.55 --seed {seed_base+3} --out-tag {t3}
+
+echo "=== [{arch} K=1 YIELD200 + 3SIG + IS200] {tag_pfx} ==="
+python3 -u eval_kcl_ensemble.py --tech {tech} --vdd {vdd:.2f}{vt_flag} --ckpts results/{t1}.npz --n-dies 200 --seed {seed_base+91} --out-json results/{tag_pfx}_k1_yield200.json
+python3 -u eval_high_sigma_is.py --tech {tech} --vdd {vdd:.2f}{vt_flag} --ckpts results/{t1}.npz --n-samples 200 --seed {seed_base+92} --out-json results/{tag_pfx}_k1_is200.json
+
+echo "=== [{arch} K=3 YIELD200 + 3SIG + IS200] {tag_pfx} ==="
+python3 -u eval_kcl_ensemble.py --tech {tech} --vdd {vdd:.2f}{vt_flag} --ckpts results/{t1}.npz results/{t2}.npz results/{t3}.npz --n-dies 200 --seed {seed_base+95} --out-json results/{tag_pfx}_k3_yield200.json
+python3 -u eval_high_sigma_is.py --tech {tech} --vdd {vdd:.2f}{vt_flag} --ckpts results/{t1}.npz results/{t2}.npz results/{t3}.npz --n-samples 200 --seed {seed_base+96} --out-json results/{tag_pfx}_k3_is200.json
+"""
+
+
+def make_multi_tier_job(name: str, blocks: list[str]) -> str:
+    body = "\n".join(blocks)
+    return f"""#!/usr/bin/env bash
+set -euo pipefail
+export PATH=/usr/local/cuda/bin:/usr/local/nvidia/bin:$PATH
+cd /workspace/transistor
+{body}
+touch /workspace/transistor/ALL_DONE
+echo "POD_COMPLETE_{name}"
+"""
+
+
 POD_JOBS = {
     "v2k3-sky165": make_k3_job(
         "sky130", 1.65, 4.0, 0.025, 0.025, 7100, "v2k3_sky130_v165_lc8_k7s3",
@@ -176,6 +247,60 @@ python3 -u sweep_yield_hparam_tiny.py --tech asap7 --vdd 0.55 --vt lvt --arch lc
 touch /workspace/transistor/ALL_DONE
 echo "POD_COMPLETE_yh_lc6k5s4_asap7_v055_lvt"
 """,
+    # Locked-in yield-hardened 3-tier suite (lc8_k7s4 + lc6_k5s4 at all 4 Vdds + upgraded lc8_k7s3 at low Vdds)
+    "v2k3-tier-sky165": make_multi_tier_job("tier_sky165", [
+        make_tier_block("sky130", 1.65, "lc8_k7s4", (0.30, 0.75), 4.0, 0.030, 0.025, 8100, "v2k3_sky130_v165_yh2_lc8_k7s4",
+                        train_noise_mv=70.0, train_pelgrom_scale=3.0, corner_skew_boost=2),
+        make_tier_block("sky130", 1.65, "lc6_k5s4", (0.25, 0.65), 4.0, 0.030, 0.025, 8150, "v2k3_sky130_v165_yh2_lc6_k5s4",
+                        train_noise_mv=70.0, train_pelgrom_scale=3.0, corner_skew_boost=2),
+    ]),
+    "v2k3-tier-sky135": make_multi_tier_job("tier_sky135", [
+        make_tier_block("sky130", 1.35, "lc8_k7s4", (0.30, 0.75), 4.0, 0.025, 0.025, 8200, "v2k3_sky130_v135_yh2_lc8_k7s4",
+                        train_noise_mv=90.0, train_pelgrom_scale=3.0, corner_skew_boost=2),
+        make_tier_block("sky130", 1.35, "lc6_k5s4", (0.25, 0.65), 4.0, 0.025, 0.025, 8250, "v2k3_sky130_v135_yh2_lc6_k5s4",
+                        train_noise_mv=90.0, train_pelgrom_scale=3.0, corner_skew_boost=2),
+        make_tier_block("sky130", 1.35, "lc8_k7s3", (0.23, 0.65), 4.0, 0.025, 0.025, 8280, "v2k3_sky130_v135_yh2_lc8_k7s3",
+                        train_noise_mv=90.0, train_pelgrom_scale=3.0, corner_skew_boost=2),
+    ]),
+    "v2k3-tier-asap070": make_multi_tier_job("tier_asap070", [
+        make_tier_block("asap7", 0.70, "lc8_k7s4", (0.30, 0.75), 3.0, 0.030, 0.025, 8300, "v2k3_asap7_v070_yh2_lc8_k7s4",
+                        train_noise_mv=30.0, train_pelgrom_scale=2.5, corner_skew_boost=2),
+        make_tier_block("asap7", 0.70, "lc6_k5s4", (0.25, 0.65), 3.0, 0.030, 0.025, 8350, "v2k3_asap7_v070_yh2_lc6_k5s4",
+                        train_noise_mv=30.0, train_pelgrom_scale=2.5, corner_skew_boost=2),
+    ]),
+    "v2k3-tier-asap055": make_multi_tier_job("tier_asap055", [
+        make_tier_block("asap7", 0.55, "lc8_k7s4", (0.30, 0.75), 3.0, 0.030, 0.025, 8400, "v2k3_asap7_v055_lvt_yh2_lc8_k7s4",
+                        vt="lvt", train_noise_mv=25.0, train_pelgrom_scale=2.5, corner_skew_boost=2),
+        make_tier_block("asap7", 0.55, "lc6_k5s4", (0.25, 0.65), 3.0, 0.030, 0.025, 8450, "v2k3_asap7_v055_lvt_yh2_lc6_k5s4",
+                        vt="lvt", train_noise_mv=25.0, train_pelgrom_scale=2.5, corner_skew_boost=2),
+        make_tier_block("asap7", 0.55, "lc8_k7s3", (0.23, 0.65), 3.0, 0.025, 0.020, 8480, "v2k3_asap7_v055_lvt_yh2_lc8_k7s3",
+                        vt="lvt", train_noise_mv=25.0, train_pelgrom_scale=2.5, corner_skew_boost=2),
+    ]),
+    # Low-Vdd cliff sweep on lc8_k7s3 K=3 with chosen YH params (near E_min!)
+    "v2k3-lowvdd-sky130": make_multi_tier_job("lowvdd_sky130", [
+        make_tier_block("sky130", 1.20, "lc8_k7s3", (0.23, 0.65), 4.0, 0.025, 0.020, 9100, "v2k3_sky130_v120_yh_lc8_k7s3",
+                        train_noise_mv=75.0, train_pelgrom_scale=2.0, corner_skew_boost=2),
+        make_tier_block("sky130", 1.05, "lc8_k7s3", (0.23, 0.65), 4.0, 0.025, 0.020, 9130, "v2k3_sky130_v105_yh_lc8_k7s3",
+                        train_noise_mv=65.0, train_pelgrom_scale=2.0, corner_skew_boost=2),
+        make_tier_block("sky130", 0.90, "lc8_k7s3", (0.23, 0.65), 4.0, 0.025, 0.020, 9160, "v2k3_sky130_v090_yh_lc8_k7s3",
+                        train_noise_mv=55.0, train_pelgrom_scale=2.0, corner_skew_boost=2),
+    ]),
+    "v2k3-lowvdd-asap7-lvt": make_multi_tier_job("lowvdd_asap7_lvt", [
+        make_tier_block("asap7", 0.48, "lc8_k7s3", (0.23, 0.65), 3.0, 0.025, 0.020, 9200, "v2k3_asap7_v048_lvt_yh_lc8_k7s3",
+                        vt="lvt", train_noise_mv=22.0, train_pelgrom_scale=2.0, corner_skew_boost=2),
+        make_tier_block("asap7", 0.42, "lc8_k7s3", (0.23, 0.65), 3.0, 0.025, 0.020, 9230, "v2k3_asap7_v042_lvt_yh_lc8_k7s3",
+                        vt="lvt", train_noise_mv=19.0, train_pelgrom_scale=2.0, corner_skew_boost=2),
+        make_tier_block("asap7", 0.36, "lc8_k7s3", (0.23, 0.65), 3.0, 0.025, 0.020, 9260, "v2k3_asap7_v036_lvt_yh_lc8_k7s3",
+                        vt="lvt", train_noise_mv=16.0, train_pelgrom_scale=2.0, corner_skew_boost=2),
+    ]),
+    "v2k3-lowvdd-asap7-slvt": make_multi_tier_job("lowvdd_asap7_slvt", [
+        make_tier_block("asap7", 0.42, "lc8_k7s3", (0.23, 0.65), 3.0, 0.025, 0.020, 9300, "v2k3_asap7_v042_slvt_yh_lc8_k7s3",
+                        vt="slvt", train_noise_mv=19.0, train_pelgrom_scale=2.0, corner_skew_boost=2),
+        make_tier_block("asap7", 0.35, "lc8_k7s3", (0.23, 0.65), 3.0, 0.025, 0.020, 9330, "v2k3_asap7_v035_slvt_yh_lc8_k7s3",
+                        vt="slvt", train_noise_mv=16.0, train_pelgrom_scale=2.0, corner_skew_boost=2),
+        make_tier_block("asap7", 0.30, "lc8_k7s3", (0.23, 0.65), 3.0, 0.025, 0.020, 9360, "v2k3_asap7_v030_slvt_yh_lc8_k7s3",
+                        vt="slvt", train_noise_mv=14.0, train_pelgrom_scale=2.0, corner_skew_boost=2),
+    ]),
 }
 
 POD_SEED_CKPTS = {
@@ -189,6 +314,13 @@ POD_SEED_CKPTS = {
     "v2k3-asap055-lvt-yh": [],
     "v2k3-yh-sweep-sky135": [],
     "v2k3-yh-sweep-asap055": [],
+    "v2k3-tier-sky165": [],
+    "v2k3-tier-sky135": [],
+    "v2k3-tier-asap070": [],
+    "v2k3-tier-asap055": [],
+    "v2k3-lowvdd-sky130": [],
+    "v2k3-lowvdd-asap7-lvt": [],
+    "v2k3-lowvdd-asap7-slvt": [],
 }
 
 
@@ -331,7 +463,7 @@ def build_payload(name: str) -> str:
             "-cf", raw_tar,
             "sim", "evo", "tasks",
             "run_sota_mnist.py", "exp_conv2_learning.py",
-            "train_bsim_mlp_gpu.py", "train_bsim_conv_gpu.py", "eval_kcl_ensemble.py", "sweep_yield_hparam_tiny.py",
+            "train_bsim_mlp_gpu.py", "train_bsim_conv_gpu.py", "eval_kcl_ensemble.py", "eval_high_sigma_is.py", "sweep_yield_hparam_tiny.py",
         ],
         check=True,
     )
@@ -429,7 +561,7 @@ def monitor(poll_sec: int = 60) -> None:
                 chk = ssh_cmd(
                     ip, port,
                     "DONE=0; [ -f /workspace/transistor/ALL_DONE ] && DONE=1; "
-                    "ALIVE=0; pgrep -f '[r]un_job.sh|[t]rain_bsim_conv_gpu|[e]val_kcl_ensemble' >/dev/null && ALIVE=1; "
+                    "ALIVE=0; pgrep -f '[r]un_job.sh|[t]rain_bsim_conv_gpu|[e]val_kcl_ensemble|[e]val_high_sigma_is' >/dev/null && ALIVE=1; "
                     "NC=$(ls /workspace/transistor/results/v2k3_*.json 2>/dev/null | wc -l); "
                     "echo \"STATE alive=$ALIVE done=$DONE finished=$NC\"; "
                     "tail -n 4 /workspace/transistor/run.log 2>/dev/null || true",
@@ -439,7 +571,7 @@ def monitor(poll_sec: int = 60) -> None:
                 print(f"--- {name} ({v['gpu']}, ${v['cost_per_hr']:.2f}/hr) ---\n{out}", flush=True)
                 if "done=1" in out:
                     print(f"[{name}] DONE! Downloading results & terminating {v['id']}...", flush=True)
-                    ssh_cmd(ip, port, "cd /workspace/transistor/results && tar -czf /workspace/pod_v2k3.tar.gz v2k3_* && cp /workspace/transistor/run.log /workspace/pod_v2k3.log", timeout=180)
+                    ssh_cmd(ip, port, "cd /workspace/transistor/results && tar -czf /workspace/pod_v2k3.tar.gz . && cp /workspace/transistor/run.log /workspace/pod_v2k3.log", timeout=180)
                     scp_from(ip, port, "/workspace/pod_v2k3.tar.gz", os.path.join(OUT_DIR, f"{name}_results.tar.gz"))
                     scp_from(ip, port, "/workspace/pod_v2k3.log", os.path.join(OUT_DIR, f"{name}_run.log"))
                     subprocess.run(["tar", "-xzf", os.path.join(OUT_DIR, f"{name}_results.tar.gz"), "-C", OUT_DIR], check=True)

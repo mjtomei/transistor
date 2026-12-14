@@ -1,0 +1,73 @@
+{
+  "tech": "sky130",
+  "vdd_nom": 1.65,
+  "K": 3,
+  "n_dies": 200,
+  "n_imgs_per_die": 10000,
+  "total_fets_raw": 35105,
+  "per_trunk": [
+    {
+      "ckpt": "results/v2k3_sky130_v165_lc8_k7s3_t1.npz",
+      "mean_acc": 98.209,
+      "p05_acc": 98.12,
+      "min_acc": 98.09
+    },
+    {
+      "ckpt": "results/v2k3_sky130_v165_lc8_k7s3_t2.npz",
+      "mean_acc": 98.048,
+      "p05_acc": 97.82,
+      "min_acc": 97.7
+    },
+    {
+      "ckpt": "results/v2k3_sky130_v165_lc8_k7s3_t3.npz",
+      "mean_acc": 98.081,
+      "p05_acc": 97.86,
+      "min_acc": 97.78
+    }
+  ],
+  "ensemble_acc_mean": 98.816,
+  "ensemble_acc_p05": 98.77,
+  "ensemble_acc_min": 98.73,
+  "ensemble_acc_max": 98.88,
+  "ensemble_energy_pJ_mean": 1831.71,
+  "ensemble_delay_ns_mean": 2.699,
+  "parametric_yield": {
+    ">=97.5%": {
+      "pass": 200,
+      "n_dies": 200,
+      "yield_pct": 100.0,
+      "ci95_lower_pct": 98.51
+    },
+    ">=98.0%": {
+      "pass": 200,
+      "n_dies": 200,
+      "yield_pct": 100.0,
+      "ci95_lower_pct": 98.51
+    },
+    ">=98.2%": {
+      "pass": 200,
+      "n_dies": 200,
+      "yield_pct": 100.0,
+      "ci95_lower_pct": 98.51
+    },
+    ">=98.5%": {
+      "pass": 200,
+      "n_dies": 200,
+      "yield_pct": 100.0,
+      "ci95_lower_pct": 98.51
+    },
+    ">=98.7%": {
+      "pass": 200,
+      "n_dies": 200,
+      "yield_pct": 100.0,
+      "ci95_lower_pct": 98.51
+    },
+    ">=99.0%": {
+      "pass": 0,
+      "n_dies": 200,
+      "yield_pct": 0.0,
+      "ci95_lower_pct": 0.0
+    }
+  },
+  "wall_sec": 48.5
+}

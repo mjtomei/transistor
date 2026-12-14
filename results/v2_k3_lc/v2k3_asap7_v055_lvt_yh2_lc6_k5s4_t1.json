@@ -1,0 +1,119 @@
+{
+  "tag": "v2k3_asap7_v055_lvt_yh2_lc6_k5s4_t1",
+  "tech": "asap7",
+  "vdd_nom": 0.55,
+  "arch": "lc6_k5s4",
+  "layer_specs": [
+    {
+      "c_out": 6,
+      "kh": 5,
+      "kw": 5,
+      "stride": 4,
+      "pad": 1,
+      "groups": 1,
+      "untiled": true,
+      "global_prune": true
+    },
+    {
+      "c_out": 10,
+      "kh": 7,
+      "kw": 7,
+      "stride": 1,
+      "pad": 0,
+      "groups": 1,
+      "untiled": false,
+      "global_prune": false
+    }
+  ],
+  "keep": [
+    0.25,
+    0.65
+  ],
+  "l_syn_n_um": 0.019999999552965164,
+  "l_syn_p_um": 0.019999999552965164,
+  "w_max_mult": 24.0,
+  "qat": true,
+  "energy_weight": 0.03,
+  "delay_weight": 0.025,
+  "inv_mults": [
+    4.0,
+    4.0
+  ],
+  "n_params_active": 3828,
+  "n_physical_mosfets_raw": 5970,
+  "n_spice_fets": 5242,
+  "fet_breakdown": {
+    "total_fets": 5242,
+    "inv_fets": 1428,
+    "syn_fets": 3378,
+    "bias_fets": 436,
+    "per_layer": [
+      {
+        "layer": 0,
+        "alive_neurons": 208,
+        "total_neurons": 294,
+        "used_invs": 516,
+        "inv_fets": 1032,
+        "syn_fets": 1651,
+        "bias_fets": 416,
+        "inv_wire_um": 0.6069126129150391,
+        "out_wire_um": 1.22909677028656
+      },
+      {
+        "layer": 1,
+        "alive_neurons": 10,
+        "total_neurons": 10,
+        "used_invs": 198,
+        "inv_fets": 396,
+        "syn_fets": 1727,
+        "bias_fets": 20,
+        "inv_wire_um": 5.586706161499023,
+        "out_wire_um": 6.687238693237305
+      }
+    ]
+  },
+  "parity_pt_vs_cuda_mean_mv": 0.2083464115858078,
+  "parity_pt_vs_cuda_max_mv": 5.831241607666016,
+  "tt_27C": {
+    "acc": 96.56000018119812,
+    "power_mW": 20.131800390625,
+    "delay_ns": 0.2326555147767067,
+    "delay_max_1k_ns": 0.45658397674560547,
+    "energy_pJ": 4.71557060546875
+  },
+  "mc_10k_pvt": {
+    "mean_acc": 96.3569999486208,
+    "worst_acc": 96.02999955415726,
+    "p05_acc": 96.10599999129774,
+    "best_acc": 96.57000005245209,
+    "ce": 0.1323726888326928,
+    "std_ce": 0.0073436511500995765,
+    "conv": 100.0,
+    "energy_pJ": 4.926161342163087,
+    "power_mW": 21.305732973632814,
+    "delay_ns": 0.24684911984950303
+  },
+  "extreme_corners_10k": {
+    "ss_125C_09v": {
+      "acc": 96.3100004196167,
+      "delay_ns": 0.29349145889282224,
+      "energy_pJ": 3.1073041015625003
+    },
+    "ff_m40C_11v": {
+      "acc": 96.38000011444092,
+      "delay_ns": 0.1653966262936592,
+      "energy_pJ": 6.341299072265625
+    },
+    "fs_m40C_09v": {
+      "acc": 95.04999995231628,
+      "delay_ns": 0.6628312468528748,
+      "energy_pJ": 7.785200878906251
+    },
+    "sf_125C_09v": {
+      "acc": 95.97000062465668,
+      "delay_ns": 0.2795273959636688,
+      "energy_pJ": 4.40948134765625
+    }
+  },
+  "wall_sec": 404.0294554140419
+}

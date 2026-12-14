@@ -154,7 +154,7 @@ def main() -> None:
     print(f"  {'Thresh':>8s} | {'RawFails':>8s} | {'P_fail (est)':>12s} | {'DPM (est +- SE)':>20s} | {'DPM 95% UB':>11s} | {'Yield %':>10s} | {'Nines':>6s} | {'Eff Sig':>7s}")
     print("  " + "-" * 98)
 
-    for tau in (96.0, 96.5, 97.0, 97.5, 98.0, 98.2, 98.5):
+    for tau in (94.0, 95.0, 95.5, 96.0, 96.5, 97.0, 97.5, 98.0, 98.2, 98.5):
         ind = (die_accs < tau).astype(np.float64)
         n_fail = int(ind.sum())
         wi = weights * ind

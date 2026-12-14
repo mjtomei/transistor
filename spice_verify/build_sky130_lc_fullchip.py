@@ -140,13 +140,13 @@ def build_sky130_lc_tcl_and_sch(
     H = L0["cout"]
     TRACK_PITCH = 0.86
     COL_W = round(max(7.50, 0.60 + (max_tracks - 1) * TRACK_PITCH + 0.88), 2)
-    M5_TRUNK_W = 4.0
-    M5_BUS_W = 40.0
-    M5_MID_BUS_W = 20.0
-    M5_RING_W = 20.0
+    M5_TRUNK_W = 8.0
+    M5_BUS_W = 100.0
+    M5_MID_BUS_W = 100.0
+    M5_RING_W = 60.0
     M5_GAP = 2.0
-    PWR_ALLEY_EVERY = 12
-    PWR_ALLEY_W = round(2 * M5_TRUNK_W + M5_GAP + 2.4, 2)  # 14.4 um
+    PWR_ALLEY_EVERY = 8
+    PWR_ALLEY_W = round(2 * M5_TRUNK_W + M5_GAP + 2.4, 2)  # 20.4 um
     half_m5 = M5_TRUNK_W / 2.0
     vout_hw = round(vout_w_um / 2.0, 3)
     BAND_GAP_X = 16.0
@@ -291,7 +291,7 @@ def build_sky130_lc_tcl_and_sch(
             if nr["bn"]:
                 reg_pcell(False, nr["bn"][0], nr["bn"][1])
 
-    via3_offs = [-1.20, 0.0, 1.20]
+    via3_offs = [-3.00, -1.80, -0.60, 0.60, 1.80, 3.00]
     pwr_stack_lines = [
         "proc place_pwr_stack {cx cy} {",
         f"    box [expr {{$cx - {half_m5-0.05:.2f}}}] [expr {{$cy - 0.90}}] [expr {{$cx + {half_m5-0.05:.2f}}}] [expr {{$cy + 0.90}}]; paint m4",
@@ -447,7 +447,8 @@ def build_sky130_lc_tcl_and_sch(
         "    route_m2_v $sxv $sy $y_src; place_via2 $sxv $y_src",
         "    route_m2_v $dxv $dy $y_drn; place_via2 $dxv $y_drn",
         "    set gyv [expr {$gy + 0.45}]",
-        "    bridge_m1_v $gx $gy $gyv; place_via1 $gx $gyv; route_m2_v $gx $gyv $y_bias_rail; place_via2 $gx $y_bias_rail",
+        "    bridge_m1_v $gx $gy $gyv; place_via1 $gx $gyv; place_via2 $gx $gyv; place_via3 $gx $gyv",
+        "    route_m4_v $gx $gyv $y_bias_rail; place_via3 $gx $y_bias_rail",
         "}",
         "proc place_inv_local {cn_n cn_p x0 y_vss y_n y_ign y_out y_p y_igp y_vdd x_in_m4 x_out_m4} {",
         "    global PC_DXV",
@@ -982,9 +983,9 @@ def build_sky130_lc_tcl_and_sch(
         f"box {x_vss_right:.3f} {y_vss_bus_lo:.3f} {x_vss_right+M5_RING_W:.3f} {y_mid_vss_hi:.3f}; paint m5",
         f"box {chip_x_min:.3f} {y_vss_bus_lo:.3f} {x_vss_right+M5_RING_W:.3f} {y_vss_bus_hi:.3f}; paint m5",
         f"box {chip_x_min:.3f} {y_mid_vss_lo:.3f} {x_vss_right+M5_RING_W:.3f} {y_mid_vss_hi:.3f}; paint m5",
-        # Ports
-        f"box {xc_vdd-2.0:.3f} {y_vdd_bus_hi-4.0:.3f} {xc_vdd+2.0:.3f} {y_vdd_bus_hi-1.0:.3f}; label vdd c m5; port make",
-        f"box {xc_vss-2.0:.3f} {y_vss_bus_lo+1.0:.3f} {xc_vss+2.0:.3f} {y_vss_bus_lo+4.0:.3f}; label vss c m5; port make",
+        # Ports: place vdd directly on center of 100um Mid VDD bus (feeds L0 directly -> <40mV IR drop!)
+        f"box {xc_vdd-4.0:.3f} {y_mid_vdd_lo+46.0:.3f} {xc_vdd+4.0:.3f} {y_mid_vdd_lo+54.0:.3f}; label vdd c m5; port make",
+        f"box {xc_vss-4.0:.3f} {y_vss_bus_lo+46.0:.3f} {xc_vss+4.0:.3f} {y_vss_bus_lo+54.0:.3f}; label vss c m5; port make",
         "",
         "select top cell",
         'puts "FINAL_BBOX_UM=[box values]"',
@@ -1058,7 +1059,7 @@ def main() -> None:
     ap.add_argument("--vout-w", type=float, default=0.70)
     ap.add_argument("--extresist-tol", type=float, default=10.0)
     ap.add_argument("--skip-rc-pex", action="store_true")
-    ap.add_argument("--timeout", type=int, default=5400)
+    ap.add_argument("--timeout", type=int, default=9000)
     args = ap.parse_args()
 
     out_dir = Path(args.out_dir).resolve()
