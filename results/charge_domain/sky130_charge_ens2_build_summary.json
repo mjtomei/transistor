@@ -1,0 +1,31 @@
+{
+  "cell_name": "sky130_charge_ens2",
+  "vdd_nom": 1.35,
+  "K": 2,
+  "trunks": [
+    "sky130_charge_ens2_t1",
+    "sky130_charge_ens2_t2"
+  ],
+  "t1_drc": 0,
+  "t1_lvs": true,
+  "t2_drc": 0,
+  "t2_lvs": true,
+  "ens2_top_drc_cats": 0,
+  "ens2_bbox_um": "-1 -28.86 2452.48 1775.58",
+  "tot_fets": 5659,
+  "tot_vpp_caps": 31282,
+  "tot_hidden": 255,
+  "n_used_x": 729,
+  "die_w_mm": 2.4485,
+  "die_h_mm": 1.8044,
+  "die_area_mm2": 4.418,
+  "m5_bridge_um": 367.7,
+  "m5_bridge_r_half_ohm": 3.6199,
+  "m5_bridge_c_gnd_half_fF": 25.739,
+  "rc_pex_totals": {
+    "n_x": 31691,
+    "n_r": 59876,
+    "n_c": 356238
+  },
+  "pex_file": "spice_verify/fullchip_sky130_charge_ens2/sky130_charge_ens2_rc_pex.spice"
+}

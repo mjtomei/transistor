@@ -4,7 +4,8 @@
 **PDKs:** 100% unmodified official foundry models (`SKY130A 130 nm` `sky130.lib.spice` + `sky130_fd_pr__cap_vpp_02p4x04p6_m1m2_noshield` / `01p8x01p8`; `ASAP7 7 nm` `asap7.lib` BSIM-CMG + `cmom_m2m4`)  
 **Phase 1 (Schematic Proof):** Zero RunPod spend (100% local).  
 **Phase 2 (Full Physical GDSII + 0-DRC + 100%-LVS + 3D `extresist` R+C+Cc + 60-Die Post-RC Yield MC on `SKY130A 130 nm`):** Closed on 4 cost-capped `t5-chrg-*` RunPod pods (`$0.27–$0.28/hr`, ~6.5 min wall-clock, `ACTIVE_T5_PODS: 0` verified).  
-**Phase 3 (Charge-Domain v2 — Integrating `main` Techniques: Pair-Sharing `2×`-VPP Layout, Parasitic-Aware QAT, Low-$V_{dd}$ `1.35 V`, Precision Multi-$V_T$ StrongARM, & 2D LC Architecture Study):** Closed on 4 cost-capped `t5-chrg-*` RunPod pods (`$0.27–$0.28/hr`, ~8 min wall-clock, `ACTIVE_T5_PODS: 0` verified).
+**Phase 3 (Charge-Domain v2 — Integrating `main` Techniques: Pair-Sharing `2×`-VPP Layout, Parasitic-Aware QAT, Low-$V_{dd}$ `1.35 V`, Precision Multi-$V_T$ StrongARM, & 2D LC Architecture Study):** Closed on 4 cost-capped `t5-chrg-*` RunPod pods (`$0.27–$0.28/hr`, ~8 min wall-clock, `ACTIVE_T5_PODS: 0` verified).  
+**Phase 4 (Physical Closure of High-Sigma Yield-Hardened Passive Twin-Macro Ensemble `sky130_charge_ens2` on `SKY130A 130 nm` @ `1.35 V`):** Monolithic `4.42 mm²`, `0`-DRC, `100%`-LVS, `59,876 R + 356,238 C` 3D `extresist` PEX, closed across **70 unique physical dies (`280` unseen 10k-MNIST inferences)** including dedicated `SS @ +125°C` & `SS @ -40°C` stress corners (`ACTIVE_T5_PODS: 0` verified).
 
 ---
 
@@ -194,14 +195,65 @@ Evaluated at `Vdd = 1.35 V` under both **Calibrated PVT** (`12.3 mV` real `σ_Vo
 | **`ens3_yh4_yh3_lc8`** | **`yh4 + yh3 + lc8`** | **`62,228`** | **`~300 pJ`** | **`98.22%`** | `239 mV` | **`98.14%` (`98.03 / 97.93`)** | **`99%` (`100%>=97.9%`)** | **`98.00%` (`97.87 / 97.65`)** | **`48%`** |
 | `ens3_diverse_yh` | `yh4 + mlp192 + lc8` | `67,778` | `~330 pJ` | `98.14%` | `242 mV` | `98.12%` (`— / 97.96`) | `96%` (`100%>=97.95%`) | `98.01%` (`— / 97.74`) | `51%` |
 
+### 6.4 High-Sigma Importance Sampling (`3σ–6σ`) & 27-Corner `±3σ` GPU Yield Audit (`eval_charge_high_sigma_is.py`)
+Mirrors `main`'s 5-component 2D mixture importance sampling (`N = 1,000` dies × `10,000` MNIST out to `~7σ`) plus all 27 deterministic `(Vdd, C_glob, Vos_sys) ∈ {−3σ, 0, +3σ}³` corners × 20 mismatch seeds (`results/charge_domain/high_sigma_is_audit.json`):
+- `v2_closed_mlp128` (`75.5 pJ`): `1.40σ` (`80,205 DPM`) `>= 97.0%`, `3.22σ` `>= 96.5%`
+- `yh4_mlp128_1x` (`~76 pJ`): **`3.44σ` (`290 DPM`) `>= 97.0%`**, **`6.01σ` `>= 96.5%`**
+- **`ens2_mlp128_yh` (`yh4 + yh3`, `~150 pJ` — Closed in Phase 4):** **`5.38σ` (`0.04 DPM`, `7.43` nines) `>= 97.5%`**, **`>8` nines `>= 97.0%`**, worst `±3σ` corner = **`97.78%` (`min 97.66%`)**!
+- `ens3_top_mlp128_yh` (`~225 pJ`): **`6.31σ` (`9.86` nines) `>= 97.5%`**; `ens3_yh4_yh3_lc8` (`~300 pJ`): **`>8` nines `>= 97.5%`**, `97.25%` `>= 98.0%`.
+
 ---
 
-## 7. Files Committed
-- `train_charge_mlp_gpu.py`, `train_charge_v2_gpu.py`, & `sweep_charge_yh.py` — Differentiable PyTorch GPU QAT trainers (v1 + silicon-calibrated v2 with YH knobs, `200`-die MC, and passive charge-summed ensemble suite).
+## 7. Phase 4 — Full Physical Silicon Closure & 70-Die Post-`R+C+Cc` `Xyce` Signoff (`sky130_charge_ens2`)
+
+### 7.1 Monolithic Twin-Macro Physical Signoff (`spice_verify/build_sky130_charge_ens2.py`)
+- **Composition:** Two independently yield-hardened, physically closed `SKY130A` trunks — **`t1` (`yh4_vos18_m180`, `2.163 mm²`, `0` DRC, `100%` LVS, `2,819` FETs, `15,362` VPP caps)** and horizontally mirrored **`t2` (`yh3_vos32`, `2.205 mm²`, `0` DRC, `100%` LVS, `2,840` FETs, `15,920` VPP caps)** — placed with a `20 µm` center channel and passively charge-summed across all 10 differential output rails (`o2p_0..9` / `o2m_0..9`) via physical `SKY130A` M5 distributed Pi-ladders (`L_bridge = 367.7 µm`, `R_half = 3.62 Ω`, `C_gnd_half = 25.74 fF`, `Cc_diff = 7.35 fF`). Zero adder transistors, zero latency penalty!
+- **Monolithic GDSII Footprint:** **`2.4485 × 1.8044 mm = 4.418 mm²`** (**`1.44×` smaller** than ONE Wave-19 `sky130_mlp64` `6.37 mm²`!), **`ens2_top_drc_cats = 0`** (`0` Magic `drc(full)` errors!).
+- **Monolithic 3D `extresist` `R+C+Cc` Netlist (`sky130_charge_ens2_rc_pex.spice`, `447,886` lines):** **`5,659` Multi-$V_T$ FETs**, **`31,282` foundry VPP caps**, **`59,876` wire resistors**, **`356,238` parasitic capacitors**.
+- **4-Corner Local `Xyce 7.10` Post-`R+C+Cc` Waveform Validation (`ens2_smoke_4corner.json`, digits `0, 1, 2`):**
+  - `TT @ +27°C / 1.35 V`: `100%`, `145.3 pJ`, **`r = 0.9958`**, **`RMSE = 15.3 mV`**
+  - `SS @ +125°C / 1.2825 V`: `100%`, `133.8 pJ`, **`r = 0.9898`**, **`RMSE = 21.5 mV`**
+  - `SS @ -40°C / 1.2825 V`: `100%`, `124.8 pJ`, **`r = 0.9889`**, **`RMSE = 26.1 mV`**
+  - `TT_mm @ +27°C / 1.35 V`: `100%`, `145.4 pJ`, **`r = 0.9729`**, **`RMSE = 35.3 mV`**
+
+### 7.2 Closed 70-Die × 4-Digit (`280` Unseen 10k-MNIST Inferences) Post-`R+C+Cc` `Xyce 7.10` Yield Signoff
+- **Protocol:** `70` independent physical dies (`0` failures) × `4` consecutive unseen full-10k MNIST digits (`280` inferences) at a single fixed clock **`T_cyc = 23.5 ns`** (`t_rst_dn = 1.6`, `t_ev1 = 3.0`, `t_sa = 5.2 ns`, strictly faster than `SKY130` DiffLogic's `23.9 ns`) and **`Vdd = 1.35 V ± 5%`**, covering the full industrial temperature range **`-40°C .. +125°C`** using unmodified `sky130.lib.spice {tt,ff,ss,fs,sf}_mm` + VPP cap mismatch (`results/charge_domain/post_rc_mc_sky130_ens2.json`):
+
+| Group / Corner | Dies (Inf) | Post-`R+C+Cc` Acc | Ideal GPU Acc (Same Imgs) | Delta vs GPU | `SPICE == GPU` (`bad flips`) | Mean Energy (`E_vdd + E_in`) | EDP (`fJ·s`) | Hold Power (P50) | Margin (P50) |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| **`pvt_mc` (50 dies, all 5 corners, `-40..125°C`, `±5% Vdd`)** | **`50` (`200`)** | **`97.50%`** (`195/200`) | `97.00%` (`194/200`) | **`+0.50%`** | **`98.50%`** (`1/200` flip\*) | **`152.31 pJ`** (`98.92 + 53.39`) | **`0.003579`** | **`2.02 µW`** | **`237.4 mV`** |
+| — `tt_mm` | `22` (`88`) | **`100.00%`** (`88/88`) | `97.73%` (`86/88`) | `+2.27%` | `97.73%` (`0` bad) | `152.94 pJ` | `0.00359` | — | — |
+| — `ss_mm` (random T/V) | `7` (`28`) | **`100.00%`** (`28/28`) | `100.00%` (`28/28`) | **`0.00%`** | **`100.00%`** (`0` bad) | `156.42 pJ` | `0.00368` | — | — |
+| — `fs_mm` | `7` (`28`) | **`100.00%`** (`28/28`) | `100.00%` (`28/28`) | **`0.00%`** | **`100.00%`** (`0` bad) | `152.11 pJ` | `0.00357` | — | — |
+| — `sf_mm` | `7` (`28`) | **`100.00%`** (`28/28`) | `100.00%` (`28/28`) | **`0.00%`** | **`100.00%`** (`0` bad) | `153.42 pJ` | `0.00361` | — | — |
+| — `ff_mm` | `7` (`28`) | `82.14%` (`23/28`) | `85.71%` (`24/28`) | `-3.57%` | `96.43%` (`1` bad\*) | `145.34 pJ` | `0.00342` | — | — |
+| **`ss_worst` (`SS_mm @ +125°C / 1.2825 V`)** | **`10` (`40`)** | **`95.00%`** (`38/40`) | **`95.00%`** (`38/40`) | **`+0.00%`** | **`100.00%`** (**`0/40` flips!**) | **`139.60 pJ`** (`89.91 + 49.69`) | **`0.003281`** | **`2.20 µW`** (`2.55` max) | **`217.1 mV`** |
+| **`ss_cold` (`SS_mm @ -40°C / 1.2825 V`)** | **`10` (`40`)** | **`95.00%`** (`38/40`) | `97.50%` (`39/40`) | `-2.50%` | **`97.50%`** (`1/40` flip) | **`128.45 pJ`** (`82.58 + 45.87`) | **`0.003019`** | `794.5 µW` | **`218.7 mV`** |
+| **Combined 70-Die Signoff** | **`70` (`280`)** | **`96.79%`** (`271/280`) | **`96.79%`** (`271/280`) | **`+0.00%`** | **`98.57%`** (**`2/280` bad flips**) | **`147.09 pJ`** (`95.30 + 51.79`) | **`0.003457`** | **`2.46 µW`** | **`228.1 mV`** |
+
+*\*The sole `pvt_mc` silicon flip (`die=012 ff_mm`, `img=4344`) had an ideal zero-noise GPU margin of only `1.9 mV`! On the exact same `200` `pvt_mc` and `40` `ss_worst` unseen digits, `sky130_charge_ens2` outperforms single-chip `sky130_charge_v2` by **`+1.00%`** (`96.50% → 97.50%`) on `pvt_mc` and **`+2.50%`** (`92.50% → 95.00%`, `0` silicon flips!) on `ss_worst`.*
+
+### 7.3 Final Iso-Node Closed Post-`R+C+Cc` Silicon Hero Table (`SKY130A 130 nm`)
+| Metric | `SKY130` DiffLogic (*arXiv '26*) | Wave-19 `sky130_mlp64` (DC) | `sky130_charge_v2` (`1×`, `1.35 V`) | **`sky130_charge_ens2` (`K=2`, `1.35 V`)** | **`ens2` vs DiffLogic / Wave-19** |
+|---|---:|---:|---:|---:|---|
+| Die Area (`0`-DRC, `100%`-LVS) | — | `6.37 mm²` | `2.11 mm²` | **`4.42 mm²`** | **`1.44×` smaller than Wave-19** |
+| GPU High-Sigma IS Yield (`>=97.5%` / `>=97.0%`) | — | — | `— / 1.40σ` | **`5.38σ` (`0.04 DPM`) / `>8` nines** | **Automotive/industrial high-sigma yield** |
+| Closed Post-`R+C+Cc` `pvt_mc` Acc (`50` dies) | `97.0–97.49%` | `97.18%` | `96.50%` | **`97.50%`** (`195/200`, `1/200` flip) | **Matches/beats DiffLogic & Wave-19** |
+| Closed Post-`R+C+Cc` `SS@125°C` / `SS@-40°C` Fidelity | — | `100%` (`125°C`) | `92.5%` (`1/37` flip) | **`95.0%` (`0/40` flips!) / `95.0%` (`1/40`)** | **Zero silicon flips at `125°C` SS!** |
+| Total Energy (`pvt_mc` / `SS@125°C` / `SS@-40°C`) | `2,000 pJ` | `839 / 700 pJ` | `75.5 / 70.3 pJ` | **`152.3 / 139.6 / 128.5 pJ`** | **`13.1×` vs DiffLogic, `5.5×` vs Wave-19** |
+| Latency (`T_cyc` / `t95`) | `23.9 ns` | `8.15 / 10.29 ns` | `14.0 ns` (`0..125°C`) | **`23.5 ns` (full `-40..+125°C`)** | **Faster than DiffLogic across full `-40..+125°C`** |
+| **EDP (`pvt_mc` / `SS`)** | `0.0478 fJ·s` | `0.00684 fJ·s` | `0.00106 / 0.00098` | **`0.00358 / 0.00302 fJ·s`** | **`13.4×` vs DiffLogic, `1.91×` vs Wave-19** |
+| Standby Hold Power (`P_hold` P50) | — | `97.4 mW` DC | `5.3 µW` (`21.8 µW` SS) | **`2.02 µW` (`2.20 µW` SS@125°C)** | **`48,000×` lower than Wave-19 DC** |
+| Active FETs | `150k–300k` | `7,632` | `2,819` | **`5,659`** (+ `31,282` VPP caps) | **`27×–53×` fewer FETs than DiffLogic** |
+
+---
+
+## 8. Files Committed
+- `train_charge_mlp_gpu.py`, `train_charge_v2_gpu.py`, `sweep_charge_yh.py`, & `eval_charge_high_sigma_is.py` — Differentiable PyTorch GPU QAT trainers (v1 + silicon-calibrated v2 with YH knobs, `200`-die MC, passive ensembles, and `3σ–6σ` importance-sampling yield audit).
 - `spice_verify/proto_zero_dc_neuron.py` & `spice_verify/proto_zero_dc_v2.py` — Single-neuron head-to-head SPICE benchmarks (`base`, `optC`, `optA`, `optB`) on `SKY130A` & `ASAP7`.
 - `spice_verify/verify_fullchip_charge_mlp.py` & `spice_verify/verify_fullchip_asap7_vacask.py` — Full-chip schematic SPICE verifiers (`SKY130A` `ngspice-47`, `ASAP7` `VACASK`).
 - `spice_verify/test_charge_sa_cell.py` — Standalone `0`-DRC (expanded GDSII read-back) / `100%`-LVS `charge_sa_row` 21-FET StrongARM standard cell builder & unit verifier.
-- `spice_verify/build_sky130_charge_fullchip.py` & `spice_verify/build_sky130_charge_v2_fullchip.py` — Full-chip `SKY130A` `DirectMagCanvas` v1 (`3.84 mm²`) and v2 pair-sharing `2×`-VPP precision Multi-$V_T$ (`2.11 mm²`, `0` DRC, `100%` LVS, 3D `extresist`) generators.
+- `spice_verify/build_sky130_charge_fullchip.py`, `spice_verify/build_sky130_charge_v2_fullchip.py`, & `spice_verify/build_sky130_charge_ens2.py` — Full-chip `SKY130A` `DirectMagCanvas` v1 (`3.84 mm²`), v2 (`2.11 mm²`), and monolithic passive-summed twin-macro `sky130_charge_ens2` (`4.42 mm²`, `0` DRC, `100%` LVS, 3D `extresist`) generators.
 - `spice_verify/audit_charge_pex.py` — True 3D `extresist` `R+C+Cc` per-rail parasitic auditor & local `Xyce 7.10` post-RC transient smoke test.
-- `spice_verify/runpod_charge_rc_mc.py` — Cost-capped (`<= $0.40/hr`, `t5-` prefix) RunPod `Xyce 7.10` post-`R+C+Cc` parametric yield MC orchestrator.
+- `spice_verify/runpod_charge_rc_mc.py` — Cost-capped (`<= $0.40/hr`, `t5-` prefix) RunPod `Xyce 7.10` post-`R+C+Cc` parametric yield MC orchestrator (supports `pvt_mc`, `ss_worst @ +125°C`, and `ss_cold @ -40°C`).
 - `results/charge_domain/*.json` & `TRACK5_SUMMARY.md` — Compact verified JSON & Markdown signoff summaries.

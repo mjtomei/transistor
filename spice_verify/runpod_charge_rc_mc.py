@@ -94,32 +94,45 @@ def detect_cgroup_cpus() -> int:
 def parse_pex_meta(pex_path: Path, cell_name: str):
     joined_hdr = ""
     in_hdr = False
-    in_top = False
-    vdd_nodes, vss_nodes = set(), set()
+    cur_sub = ""
+    vdd_by_sub, vss_by_sub = {}, {}
+    top_children = []
     with pex_path.open() as f:
         for ln in f:
             s = ln.strip()
             lo = s.lower()
-            if lo.startswith(f".subckt {cell_name.lower()} "):
-                joined_hdr = s
-                in_hdr = True
-                in_top = True
+            if lo.startswith(".subckt "):
+                toks = s.split()
+                cur_sub = toks[1].lower()
+                vdd_by_sub.setdefault(cur_sub, set())
+                vss_by_sub.setdefault(cur_sub, set())
+                if cur_sub == cell_name.lower():
+                    joined_hdr = s
+                    in_hdr = True
+                else:
+                    in_hdr = False
             elif in_hdr:
                 if s.startswith("+"):
                     joined_hdr += " " + s[1:].strip()
                 else:
                     in_hdr = False
-            elif lo.startswith(".ends") and in_top:
-                in_top = False
-            if in_top and not in_hdr and s and s[0] in ("R", "r", "C", "c"):
-                toks = s.split()
-                if len(toks) >= 3:
-                    for n in (toks[1], toks[2]):
-                        nl = n.lower()
-                        if nl.startswith("vdd."):
-                            vdd_nodes.add(n)
-                        elif nl.startswith("vss."):
-                            vss_nodes.add(n)
+            elif lo.startswith(".ends"):
+                cur_sub = ""
+                in_hdr = False
+            if cur_sub and not in_hdr and s:
+                if cur_sub == cell_name.lower() and s[0] in ("X", "x"):
+                    toks = s.split()
+                    if len(toks) >= 2:
+                        top_children.append((toks[0], toks[-1].lower()))
+                elif s[0] in ("R", "r", "C", "c"):
+                    toks = s.split()
+                    if len(toks) >= 3:
+                        for n in (toks[1], toks[2]):
+                            nl = n.lower()
+                            if nl.startswith("vdd."):
+                                vdd_by_sub[cur_sub].add(n)
+                            elif nl.startswith("vss."):
+                                vss_by_sub[cur_sub].add(n)
     ports = joined_hdr.split()[2:]
     assert ports, f"Could not find .subckt {cell_name} in {pex_path}"
     in_ports = [p for p in ports if p.lower().startswith("x") and p[1:].isdigit()]
@@ -131,7 +144,17 @@ def parse_pex_meta(pex_path: Path, cell_name: str):
         idx = np.linspace(0, len(arr) - 1, k, dtype=int)
         return [arr[i] for i in idx]
 
-    return ports, in_ports, pick(vdd_nodes, 8), pick(vss_nodes, 8)
+    vdd_probes = pick(vdd_by_sub.get(cell_name.lower(), set()), 8)
+    vss_probes = pick(vss_by_sub.get(cell_name.lower(), set()), 8)
+    if not vdd_probes and top_children:
+        k_each = max(1, 8 // len(top_children))
+        for inst, sub in top_children:
+            for n in pick(vdd_by_sub.get(sub, set()), k_each):
+                vdd_probes.append(f"{inst}:{n}")
+            for n in pick(vss_by_sub.get(sub, set()), k_each):
+                vss_probes.append(f"{inst}:{n}")
+
+    return ports, in_ports, vdd_probes, vss_probes
 
 
 def pwl_xyce(pts) -> str:
@@ -534,7 +557,8 @@ def wait_for_agent(pod_id: str, token: str, timeout_s: int = 900) -> dict:
 
 
 def build_manifest(
-    n_pvt: int, n_ss: int, n_digits: int, vdd_nom: float, t_cyc: float, t_rst_dn: float, t_ev1: float, t_sa: float, seed_base: int = 202655
+    n_pvt: int, n_ss: int, n_digits: int, vdd_nom: float, t_cyc: float, t_rst_dn: float, t_ev1: float, t_sa: float,
+    n_ss_cold: int = 0, seed_base: int = 202655,
 ) -> tuple[list[dict], np.ndarray]:
     ds = np.load(MNIST_10K)
     x_test = ds["x_test"].reshape(-1, 784).astype(np.float32) / 255.0
@@ -564,7 +588,7 @@ def build_manifest(
         return idx_to_local[gi]
 
     jobs = []
-    for did in range(n_pvt + n_ss):
+    for did in range(n_pvt + n_ss + n_ss_cold):
         # Pick `n_digits` distinct random digits from full 10k MNIST with distinct consecutive labels!
         g_idxs = []
         while len(g_idxs) < n_digits:
@@ -581,10 +605,15 @@ def build_manifest(
             corner = corners_pvt[did]
             temp_c = float(rng.uniform(-40.0, 125.0))
             vdd = float(vdd_nom * rng.uniform(0.95, 1.05))
-        else:
+        elif did < n_pvt + n_ss:
             group = "ss_worst"
             corner = "ss"
             temp_c = 125.0
+            vdd = float(vdd_nom * 0.95)
+        else:
+            group = "ss_cold"
+            corner = "ss"
+            temp_c = -40.0
             vdd = float(vdd_nom * 0.95)
         jobs.append({
             "die_id": did, "group": group, "corner": corner,
@@ -602,7 +631,8 @@ def cmd_launch(args) -> None:
     pex_path = Path(args.pex).resolve()
     assert pex_path.exists(), f"Missing PEX netlist: {pex_path}"
     jobs, X_sub = build_manifest(
-        args.n_pvt_dies, args.n_ss_dies, args.n_digits, args.vdd_nom, args.t_cyc, args.t_rst_dn, args.t_ev1, args.t_sa
+        args.n_pvt_dies, args.n_ss_dies, args.n_digits, args.vdd_nom, args.t_cyc, args.t_rst_dn, args.t_ev1, args.t_sa,
+        n_ss_cold=args.n_ss_cold_dies,
     )
     (out_root / "manifest.json").write_text(json.dumps(jobs, indent=2))
     x_npz = out_root / "x_subset.npz"
@@ -740,12 +770,14 @@ def cmd_summarize(args) -> None:
 
     pvt = [r for r in ok_rows if r["group"] == "pvt_mc"]
     ssw = [r for r in ok_rows if r["group"] == "ss_worst"]
+    ssc = [r for r in ok_rows if r["group"] == "ss_cold"]
     summary = {
         "model": args.model_name,
         "n_total_dies_ok": len(ok_rows),
         "n_failed": len(rows) - len(ok_rows),
         "pvt_mc": agg(pvt),
         "ss_worst": agg(ssw),
+        **({"ss_cold": agg(ssc)} if ssc else {}),
         "all_combined": agg(ok_rows),
     }
     sum_json.parent.mkdir(parents=True, exist_ok=True)
@@ -782,6 +814,7 @@ def main() -> None:
     p_l.add_argument("--n-pods", type=int, default=4)
     p_l.add_argument("--n-pvt-dies", type=int, default=50)
     p_l.add_argument("--n-ss-dies", type=int, default=10)
+    p_l.add_argument("--n-ss-cold-dies", type=int, default=0)
     p_l.add_argument("--n-digits", type=int, default=4)
     p_l.add_argument("--vdd-nom", type=float, default=1.65)
     p_l.add_argument("--t-cyc", type=float, default=13.00)
