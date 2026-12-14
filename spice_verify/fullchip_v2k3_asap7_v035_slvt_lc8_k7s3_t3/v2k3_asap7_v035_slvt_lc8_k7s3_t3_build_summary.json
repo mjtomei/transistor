@@ -1,0 +1,46 @@
+{
+  "cell_name": "v2k3_asap7_v035_slvt_lc8_k7s3_t3",
+  "layer1_only": false,
+  "dims": [
+    784,
+    328,
+    10
+  ],
+  "vdd": 0.35,
+  "n_physical_finfets": 11273,
+  "n_ports": 626,
+  "col_w_nm": 1296,
+  "n_pwr_alleys": 40,
+  "width_um": 432.16,
+  "height_um": 747.776,
+  "area_um2": 323158.88,
+  "area_mm2": 0.323159,
+  "blocks": {
+    "layer_0": {
+      "n_sig_cols": 149,
+      "n_inv_rows": 4,
+      "n_chan_tracks": 552,
+      "x_right_nm": 263424,
+      "y_bot_nm": 0,
+      "y_top_nm": 658800
+    },
+    "layer_1": {
+      "n_sig_cols": 233,
+      "n_inv_rows": 2,
+      "n_chan_tracks": 297,
+      "x_right_nm": 408576,
+      "y_bot_nm": 690768,
+      "y_top_nm": 742824
+    }
+  },
+  "drc_total": 0,
+  "drc_cats": {},
+  "lvs_match": true,
+  "rc_pex_audit": {
+    "exists": true,
+    "n_x": 9888,
+    "n_r": 552933,
+    "n_c": 699959
+  },
+  "lvs_pex_s": 1843.0
+}

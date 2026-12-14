@@ -740,6 +740,8 @@ def main() -> None:
     ap.add_argument("--tran-sim", type=str, choices=["xyce", "ngspice"], default="xyce")
     ap.add_argument("--xyce-check", action="store_true")
     ap.add_argument("--vdd-nom", type=float, default=None)
+    ap.add_argument("--t-win-ns", type=float, default=None)
+    ap.add_argument("--corners", nargs="+", default=None)
     ap.add_argument("--allow-zero-r", action="store_true")
     args = ap.parse_args()
 
@@ -776,6 +778,9 @@ def main() -> None:
             ("ff", 0.0, vdd_nom * 1.10),
             ("ss", 100.0, vdd_nom * 0.90),
         ]
+    if args.corners:
+        cset = {c.lower() for c in args.corners}
+        corners = [x for x in corners if x[0] in cset]
 
     tran_results = {}
     if not args.mc_only:
@@ -785,7 +790,7 @@ def main() -> None:
                 ex.submit(
                     run_corner_transient_and_irdrop,
                     info, X_all[:args.n_tran_imgs], Y_all[:args.n_tran_imgs],
-                    work_dir, c, t, v, args.n_tran_imgs, None, args.tran_sim
+                    work_dir, c, t, v, args.n_tran_imgs, args.t_win_ns, args.tran_sim
                 ): f"{c}_{int(t)}C"
                 for c, t, v in corners
             }
@@ -795,7 +800,7 @@ def main() -> None:
                 futs[ex.submit(
                     run_corner_transient_and_irdrop,
                     info, X_all[:args.n_tran_imgs], Y_all[:args.n_tran_imgs],
-                    work_dir, c0, t0, v0, args.n_tran_imgs, None, alt_sim
+                    work_dir, c0, t0, v0, args.n_tran_imgs, args.t_win_ns, alt_sim
                 )] = f"{alt_sim}_{c0}_{int(t0)}C"
             for fut in as_completed(futs):
                 k = futs[fut]

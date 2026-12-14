@@ -1,0 +1,47 @@
+{
+  "cell": "v2k3_sky130_v120_lc8_k7s3_k3",
+  "n_fets": 48764,
+  "n_r_dc": 189809,
+  "corners": {
+    "tt_27C": {
+      "n_imgs": 10,
+      "correct": 9,
+      "acc_pct": 90.0,
+      "p_dc_mw": 267.81,
+      "margin_med_mv": 586.8,
+      "vdd": 1.2
+    },
+    "ss_125C": {
+      "n_imgs": 4,
+      "correct": 3,
+      "acc_pct": 75.0,
+      "p_dc_mw": 145.43,
+      "margin_med_mv": 531.4,
+      "vdd": 1.08
+    },
+    "sf_125C": {
+      "n_imgs": 5,
+      "correct": 4,
+      "acc_pct": 80.0,
+      "p_dc_mw": 230.86,
+      "margin_med_mv": 630.4,
+      "vdd": 1.2
+    },
+    "fs_-40C": {
+      "n_imgs": 5,
+      "correct": 4,
+      "acc_pct": 80.0,
+      "p_dc_mw": 328.2,
+      "margin_med_mv": 536.2,
+      "vdd": 1.2
+    },
+    "ff_-40C": {
+      "n_imgs": 5,
+      "correct": 4,
+      "acc_pct": 80.0,
+      "p_dc_mw": 510.18,
+      "margin_med_mv": 691.4,
+      "vdd": 1.32
+    }
+  }
+}
