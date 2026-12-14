@@ -597,16 +597,17 @@ def build_manifest(
 
 
 def cmd_launch(args) -> None:
-    OUT_ROOT.mkdir(parents=True, exist_ok=True)
+    out_root = Path(args.out_dir)
+    out_root.mkdir(parents=True, exist_ok=True)
     pex_path = Path(args.pex).resolve()
     assert pex_path.exists(), f"Missing PEX netlist: {pex_path}"
     jobs, X_sub = build_manifest(
         args.n_pvt_dies, args.n_ss_dies, args.n_digits, args.vdd_nom, args.t_cyc, args.t_rst_dn, args.t_ev1, args.t_sa
     )
-    (OUT_ROOT / "manifest.json").write_text(json.dumps(jobs, indent=2))
-    x_npz = OUT_ROOT / "x_subset.npz"
+    (out_root / "manifest.json").write_text(json.dumps(jobs, indent=2))
+    x_npz = out_root / "x_subset.npz"
     np.savez_compressed(x_npz, x=X_sub)
-    todo = [j for j in jobs if not (OUT_ROOT / f"die_{j['die_id']:03d}.json").exists()]
+    todo = [j for j in jobs if not (out_root / f"die_{j['die_id']:03d}.json").exists()]
     print(f"Manifest: {len(jobs)} unique dies x {args.n_digits} digits = {len(jobs)*args.n_digits} unseen 10k-MNIST inferences ({len(todo)} remaining)", flush=True)
 
     state = {"cell_name": args.cell_name, "n_dies": len(jobs), "n_digits": args.n_digits, "pods": {}}
@@ -677,9 +678,10 @@ def cmd_status(_args) -> None:
     print(f"\nTOTAL PROGRESS: {tot_done}/{tot_ass}")
 
 
-def cmd_pull(_args) -> None:
+def cmd_pull(args) -> None:
     state = json.loads(STATE_PATH.read_text())
-    OUT_ROOT.mkdir(parents=True, exist_ok=True)
+    out_root = Path(args.out_dir)
+    out_root.mkdir(parents=True, exist_ok=True)
     n_pulled = 0
     for pname, info in state["pods"].items():
         try:
@@ -688,17 +690,19 @@ def cmd_pull(_args) -> None:
                 for m in tf.getmembers():
                     if m.isfile() and m.name.endswith(".json"):
                         bn = Path(m.name).name
-                        (OUT_ROOT / bn).write_bytes(tf.extractfile(m).read())
+                        (out_root / bn).write_bytes(tf.extractfile(m).read())
                         n_pulled += 1
             print(f"  Pulled {pname} ({len(data)/1e3:.1f} KB)")
         except Exception as e:
             print(f"  Pull failed {pname}: {e}")
-    n_local = len(list(OUT_ROOT.glob("die_*.json")))
+    n_local = len(list(out_root.glob("die_*.json")))
     print(f"Pulled {n_pulled} files; total local die JSONs = {n_local}/{state['n_dies']}")
 
 
-def cmd_summarize(_args) -> None:
-    files = sorted(OUT_ROOT.glob("die_*.json"))
+def cmd_summarize(args) -> None:
+    out_root = Path(args.out_dir)
+    sum_json = Path(args.summary_json)
+    files = sorted(out_root.glob("die_*.json"))
     rows = [json.loads(p.read_text()) for p in files]
     ok_rows = [r for r in rows if r.get("ok")]
 
@@ -737,17 +741,17 @@ def cmd_summarize(_args) -> None:
     pvt = [r for r in ok_rows if r["group"] == "pvt_mc"]
     ssw = [r for r in ok_rows if r["group"] == "ss_worst"]
     summary = {
-        "model": "sky130_charge_mlp128",
+        "model": args.model_name,
         "n_total_dies_ok": len(ok_rows),
         "n_failed": len(rows) - len(ok_rows),
         "pvt_mc": agg(pvt),
         "ss_worst": agg(ssw),
         "all_combined": agg(ok_rows),
     }
-    SUMMARY_JSON.parent.mkdir(parents=True, exist_ok=True)
-    SUMMARY_JSON.write_text(json.dumps(summary, indent=2))
+    sum_json.parent.mkdir(parents=True, exist_ok=True)
+    sum_json.write_text(json.dumps(summary, indent=2))
     print(json.dumps(summary, indent=2))
-    print(f"\n[SAVED] {SUMMARY_JSON}")
+    print(f"\n[SAVED] {sum_json}")
 
 
 def cmd_kill(_args) -> None:
@@ -784,9 +788,14 @@ def main() -> None:
     p_l.add_argument("--t-rst-dn", type=float, default=2.00)
     p_l.add_argument("--t-ev1", type=float, default=4.00)
     p_l.add_argument("--t-sa", type=float, default=7.20)
+    p_l.add_argument("--out-dir", type=str, default=str(OUT_ROOT))
     sub.add_parser("status")
-    sub.add_parser("pull")
-    sub.add_parser("summarize")
+    p_p = sub.add_parser("pull")
+    p_p.add_argument("--out-dir", type=str, default=str(OUT_ROOT))
+    p_s = sub.add_parser("summarize")
+    p_s.add_argument("--out-dir", type=str, default=str(OUT_ROOT))
+    p_s.add_argument("--summary-json", type=str, default=str(SUMMARY_JSON))
+    p_s.add_argument("--model-name", type=str, default="sky130_charge_mlp128")
     sub.add_parser("kill")
     args = ap.parse_args()
     {"launch": cmd_launch, "status": cmd_status, "pull": cmd_pull, "summarize": cmd_summarize, "kill": cmd_kill}[args.cmd](args)

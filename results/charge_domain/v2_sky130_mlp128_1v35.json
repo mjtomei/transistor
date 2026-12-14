@@ -1,0 +1,28 @@
+{
+  "arch": "mlp128",
+  "spec": "sky130_v2_1v35",
+  "vdd_nom": 1.35,
+  "hidden_active": 127,
+  "k1": 2,
+  "k2": 3,
+  "keep1": 0.07,
+  "keep2": 0.7,
+  "n_caps_l1": 12724,
+  "n_caps_l2": 2076,
+  "n_caps_total": 14800,
+  "est_2x_l1_cols": 109,
+  "est_2x_l2_cols": 127,
+  "est_c_par1_ff": 211.2,
+  "est_c_par2_ff": 247.6,
+  "metrics_50die_10k": {
+    "nom_acc": 97.59,
+    "pvt_mc_mean": 97.5,
+    "pvt_mc_std": 0.09,
+    "pvt_mc_p05": 97.33,
+    "pvt_mc_min": 97.32,
+    "ss_worst_mc_mean": 97.46,
+    "ss_worst_mc_std": 0.09,
+    "ss_worst_mc_p05": 97.32,
+    "ss_worst_mc_min": 97.15
+  }
+}

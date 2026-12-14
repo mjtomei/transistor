@@ -46,7 +46,7 @@ def base_net(n: str) -> str:
     return nl
 
 
-def audit_pex_file(pex_path: Path, ckpt_path: Path) -> dict:
+def audit_pex_file(pex_path: Path, ckpt_path: Path, cell_name: str = "sky130_charge_mlp128") -> dict:
     """Parse extracted R+C+Cc SPICE netlist and quantify every parasitic component."""
     ck = np.load(ckpt_path, allow_pickle=True)
     H = int(ck["hidden"])
@@ -110,7 +110,7 @@ def audit_pex_file(pex_path: Path, ckpt_path: Path) -> dict:
     in_top = False
     for ln in joined:
         lo = ln.lower()
-        if lo.startswith(".subckt sky130_charge_mlp128 "):
+        if lo.startswith(f".subckt {cell_name.lower()} "):
             in_top = True
             continue
         if lo.startswith(".ends") and in_top:
@@ -209,7 +209,10 @@ def pwl_xyce(pts: list[tuple[float, float]]) -> str:
     return "PWL(" + " ".join(f"{t:.4f}n {v:.5f}" for t, v in clean) + ")"
 
 
-def smoke_test_xyce(pex_path: Path, ckpt_path: Path, cell_name: str, out_dir: Path, n_digits: int = 5) -> list[dict]:
+def smoke_test_xyce(
+    pex_path: Path, ckpt_path: Path, cell_name: str, out_dir: Path, n_digits: int = 5,
+    t_cyc: float = 13.0, t_rst_dn: float = 2.0, t_ev1: float = 4.0, t_sa: float = 7.2,
+) -> list[dict]:
     """Run real unmodified-PDK Xyce 7.10 post-R+C+Cc transient on TT, SS@125C, and TT+MM."""
     ck = np.load(ckpt_path, allow_pickle=True)
     vdd_nom = float(ck["vdd_nom"])
@@ -237,10 +240,6 @@ def smoke_test_xyce(pex_path: Path, ckpt_path: Path, cell_name: str, out_dir: Pa
     in_ports = [p for p in ports if p.lower().startswith("x") and p[1:].isdigit()]
 
     # Clean non-overlapping 4-phase clock schedule sized for 100% settling even at SS@125C/-5% Vdd!
-    t_cyc = 13.00
-    t_rst_dn = 2.00   # rst_raw falls (after 2.0ns+0.2ns=2.2ns full reset)
-    t_ev1 = 4.00      # 2.00ns non-overlapping guard band -> internal rst = 0.000V even at SS@125C/-5%!
-    t_sa = 7.20       # 3.20ns L1 charge-redistribution -> 2.31pF bstep1 = 100% Vdd even at SS@125C/-5%!
     t_edge = 0.06
     t_end = n_digits * t_cyc
 
@@ -394,19 +393,26 @@ def main() -> None:
     ap.add_argument("--cell-name", type=str, default="sky130_charge_mlp128")
     ap.add_argument("--out-json", type=str, required=True)
     ap.add_argument("--n-digits", type=int, default=5)
+    ap.add_argument("--t-cyc", type=float, default=13.0)
+    ap.add_argument("--t-rst-dn", type=float, default=2.0)
+    ap.add_argument("--t-ev1", type=float, default=4.0)
+    ap.add_argument("--t-sa", type=float, default=7.2)
     ap.add_argument("--skip-xyce", action="store_true")
     args = ap.parse_args()
 
     pex_p = Path(args.pex)
     ckpt_p = Path(args.ckpt)
     print(f"=== AUDITING TRUE 3D PEX PARASITICS: {pex_p} ===", flush=True)
-    aud = audit_pex_file(pex_p, ckpt_p)
+    aud = audit_pex_file(pex_p, ckpt_p, cell_name=args.cell_name)
     print(json.dumps({k: v for k, v in aud.items() if not k.endswith("_list")}, indent=2), flush=True)
 
     smoke = []
     if not args.skip_xyce:
         print("\n=== RUNNING LOCAL XYCE 7.10 POST-R+C+Cc TRANSIENT SMOKE TEST ===", flush=True)
-        smoke = smoke_test_xyce(pex_p, ckpt_p, args.cell_name, pex_p.parent / "xyce_smoke", n_digits=args.n_digits)
+        smoke = smoke_test_xyce(
+            pex_p, ckpt_p, args.cell_name, pex_p.parent / "xyce_smoke", n_digits=args.n_digits,
+            t_cyc=args.t_cyc, t_rst_dn=args.t_rst_dn, t_ev1=args.t_ev1, t_sa=args.t_sa,
+        )
 
     out_obj = {"pex_audit": aud, "xyce_smoke": smoke}
     Path(args.out_json).parent.mkdir(parents=True, exist_ok=True)

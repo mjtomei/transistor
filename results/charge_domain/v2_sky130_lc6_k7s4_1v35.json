@@ -1,0 +1,28 @@
+{
+  "arch": "lc6_k7s4",
+  "spec": "sky130_v2_1v35",
+  "vdd_nom": 1.35,
+  "hidden_active": 240,
+  "k1": 2,
+  "k2": 3,
+  "keep1": 0.7,
+  "keep2": 0.7,
+  "n_caps_l1": 16058,
+  "n_caps_l2": 3048,
+  "n_caps_total": 19106,
+  "est_2x_l1_cols": 112,
+  "est_2x_l2_cols": 183,
+  "est_c_par1_ff": 216.4,
+  "est_c_par2_ff": 348.2,
+  "metrics_50die_10k": {
+    "nom_acc": 96.72,
+    "pvt_mc_mean": 96.79,
+    "pvt_mc_std": 0.1,
+    "pvt_mc_p05": 96.64,
+    "pvt_mc_min": 96.55,
+    "ss_worst_mc_mean": 96.85,
+    "ss_worst_mc_std": 0.1,
+    "ss_worst_mc_p05": 96.71,
+    "ss_worst_mc_min": 96.67
+  }
+}
