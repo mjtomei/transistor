@@ -159,8 +159,45 @@ After merging `main` (`bd100c3`: folded layout, parasitic-aware QAT, low-$V_{dd}
 
 ---
 
-## 6. Files Committed
-- `train_charge_mlp_gpu.py` & `train_charge_v2_gpu.py` — Differentiable PyTorch GPU QAT trainers (v1 + v2 with exact layout-derived `C_par`, LC front-ends, low-$V_{dd}$, and dedicated `ss_worst` 50-die MC).
+## 6. Phase 3b — Silicon-Calibrated Simulator Fixes & Yield-Hardening (YH) Sweep (`Vdd = 1.35 V`)
+
+### 6.1 Simulator Calibration Against Post-`R+C+Cc` `Xyce` Silicon
+Characterizing our extracted `pfet_01v8` RVT (`W=4.20 µm, L=0.25 µm`) + `nfet_01v8_lvt` `charge_sa_row` across `vcm = 60–350 mV` and 4 corners (`TT`, `FF`, `SS@+125°C`, `SS@-40°C`) revealed:
+- **True `tt_mm` Pelgrom spread:** `σ_Vos = 12.3 mV` (`3.6×` tighter than `pfet_01v8_lvt`'s `44.2 mV`, vs `6.5 mV` previously assumed).
+- **Deterministic comparator offset vs common-mode:** `Vos_sys(vcm) = -6.8 + 11.5·(vcm - 0.06) mV` (`TT`), `-8.7 + 11.5·(vcm - 0.06) mV` (`SS@+125°C`), `-7.3 + 15.0·(vcm - 0.06) mV` (`FF`).
+- **Cold-`SS` temperature inversion (`SS @ -40°C / 1.2825 V`):** `t90 = 17.49 ns` (vs `3.84 ns` at `+125°C`) due to rising $|V_{tp}|$ at `-40°C` — proving `-40°C` is the worst-case timing corner at `1.35 V` (fixable with `T_cyc = 18–20 ns` at `< 0.05%` energy penalty since `P_hold ≈ 0 µW`, without raising `Vdd`!).
+- **Wiring exact `Vos_sys(vcm)` + extracted `L1/L2 C_gnd` skew (`-9.7 fF / -20.6 fF`) into `train_charge_v2_gpu.py`** immediately verified against post-`R+C+Cc` `Xyce` waveforms:
+  - `TT`: L2 correlation `r` jumped **`0.969 → 0.9859`**, RMSE dropped **`36.9 → 23.3 mV`**, median bias dropped **`+12.0 → +3.0 mV` (`4×`)**.
+  - `SS@125°C`: L2 correlation `r` jumped **`0.962 → 0.9731`**, RMSE dropped **`37.8 → 30.8 mV`**, median bias dropped **`+11.7 → +1.1 mV` (`10×`)**.
+
+### 6.2 Charge-Domain Yield-Hardening Sweep (`sweep_charge_yh.py`, `200` Dies × `10,000` MNIST = `2M` Inferences/Config)
+Evaluated at `Vdd = 1.35 V` under both **Calibrated PVT** (`12.3 mV` real `σ_Vos`, `Vos_sys(vcm)`, `L1/L2` skew, `±5% Vdd`, `±10%` C) and **1.5× Stress** (`18.5 mV` `σ_Vos`, `-12 mV` sys offset, `0.95× Vdd`, `0.90×` C, `±3%` rail asym):
+
+| Tag | Arch (`H`) | Caps | YH Knobs (`vos / sys / L2_marg`) | Nom | Marg P50 | `PVT` Mean (`P05` / `min`) | `PVT` `Y>=97.0 / 97.5%` | `1.5×` Stress Mean (`P05` / `min`) | `STR` `Y>=97.0%` |
+|---|---|---:|---|---:|---:|---:|---:|---:|---:|
+| `yh0_base_vos12` | `mlp128` (`128`) | `15,344` | `12.3 / 6 mV / off` | `97.48%` | `242 mV` | `97.36%` (`97.12 / 97.05`) | `100% / 11.5%` | `96.87%` (`96.31 / 95.54`) | `36.5%` |
+| `yh1_vos18` | `mlp128` (`127`) | `15,902` | `18.5 / 10 mV / off` | `97.40%` | `224 mV` | `97.26%` (`97.06 / 96.96`) | `98.5% / 0.0%` | `96.82%` (`96.51 / 96.23`) | `13.5%` |
+| `yh2_vos25` | `mlp128` (`128`) | `16,420` | `25.0 / 15 mV / off` | `97.30%` | `229 mV` | `97.22%` (`97.02 / 96.73`) | `95.5% / 0.0%` | `96.89%` (`96.55 / 96.01`) | `29.0%` |
+| `yh3_vos32` | `mlp128` (`128`) | `15,920` | `32.0 / 18 mV / off` | `97.57%` | `242 mV` | `97.35%` (`97.18 / 97.08`) | `100% / 7.0%` | `97.05%` (`96.78 / 96.64`) | `64.0%` |
+| **`yh4_vos18_m180`** | **`mlp128` (`127`)** | **`15,362`** | **`18.5 / 10 mV / 180mV×1.0`** | **`97.64%`** | **`252 mV`** | **`97.45%` (`97.30 / 97.17`)** | **`100% / 30.5%`** | **`97.16%` (`96.89 / 96.65`)** | **`86.0%`** |
+| `yh5_vos18_m220` | `mlp128` (`128`) | `15,622` | `18.5 / 10 mV / 220mV×3.0` | `97.32%` | **`284 mV`** | `97.28%` (`97.13 / 97.00`) | `99.5% / 1.0%` | `97.04%` (`96.83 / 96.72`) | `62.0%` |
+| `yh6_vos18_m1l1` | `mlp128` (`127`) | `15,286` | `+ L1 m1_wt=0.05 (25mV)` | `97.45%` | `254 mV` | `97.33%` (`97.16 / 97.01`) | `100% / 3.5%` | `97.03%` (`96.73 / 96.45`) | `63.0%` |
+| `yh7_mlp192_yh` | `mlp192` (`188`) | `21,470` | `18.5 / 10 mV / 180mV×1.0` | `97.61%` | `250 mV` | `97.45%` (`97.27 / 97.06`) | `100% / 31.5%` | `97.03%` (`96.71 / 96.39`) | `56.5%` |
+| **`yh8_lc8_k9s4`** | **`lc8_k9s4` (`332`)** | `30,946` | **`18.5 / 10 mV / 180mV×1.0`** | `97.60%` | `211 mV` | **`97.46%` (`97.29 / 97.20`)** | **`100% / 35.0%`** | **`97.21%` (`96.93 / 96.81`)** | **`91.0%`** |
+
+### 6.3 Passive Charge-Summed Ensembles (Shorted L2 `o2p_k / o2m_k` Rails — Zero Adder Circuits, Zero Latency Overhead!)
+| Ensemble (`200` Dies × `10k` MNIST) | Members | Total Caps | Est. Energy (`1.35 V`) | Nom | Marg P50 | `PVT` Mean (`P05` / `min`) | `PVT` `Y>=98.0%` | `1.5×` Stress Mean (`P05` / `min`) | `STR` `Y>=98.0%` |
+|---|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `ens2_mlp128_yh` | `yh4 + yh4_s101` | `30,410` | `~150 pJ` | `97.99%` | `261 mV` | `97.86%` (`— / 97.68`) | `2%` (`100%>=97.6%`) | `97.73%` (`— / 97.45`) | `0%` |
+| **`ens3_top_mlp128_yh`** | **`yh4 + yh3 + yh5`** | **`46,904`** | **`~225 pJ`** | **`98.06%`** | **`270 mV`** | **`98.04%` (`97.93 / 97.82`)** | **`68%` (`100%>=97.8%`)** | **`97.93%` (`97.81 / 97.74`)** | `13%` (`100%>=97.7%`) |
+| `ens4_top_mlp128_yh` | `yh4 + yh3 + yh5 + yh6` | `62,190` | `~300 pJ` | `98.09%` | `270 mV` | `98.07%` (`97.97 / 97.86`) | `86%` (`100%>=97.85%`) | `97.99%` (`97.90 / 97.80`) | `40%` (`100%>=97.8%`) |
+| **`ens3_yh4_yh3_lc8`** | **`yh4 + yh3 + lc8`** | **`62,228`** | **`~300 pJ`** | **`98.22%`** | `239 mV` | **`98.14%` (`98.03 / 97.93`)** | **`99%` (`100%>=97.9%`)** | **`98.00%` (`97.87 / 97.65`)** | **`48%`** |
+| `ens3_diverse_yh` | `yh4 + mlp192 + lc8` | `67,778` | `~330 pJ` | `98.14%` | `242 mV` | `98.12%` (`— / 97.96`) | `96%` (`100%>=97.95%`) | `98.01%` (`— / 97.74`) | `51%` |
+
+---
+
+## 7. Files Committed
+- `train_charge_mlp_gpu.py`, `train_charge_v2_gpu.py`, & `sweep_charge_yh.py` — Differentiable PyTorch GPU QAT trainers (v1 + silicon-calibrated v2 with YH knobs, `200`-die MC, and passive charge-summed ensemble suite).
 - `spice_verify/proto_zero_dc_neuron.py` & `spice_verify/proto_zero_dc_v2.py` — Single-neuron head-to-head SPICE benchmarks (`base`, `optC`, `optA`, `optB`) on `SKY130A` & `ASAP7`.
 - `spice_verify/verify_fullchip_charge_mlp.py` & `spice_verify/verify_fullchip_asap7_vacask.py` — Full-chip schematic SPICE verifiers (`SKY130A` `ngspice-47`, `ASAP7` `VACASK`).
 - `spice_verify/test_charge_sa_cell.py` — Standalone `0`-DRC (expanded GDSII read-back) / `100%`-LVS `charge_sa_row` 21-FET StrongARM standard cell builder & unit verifier.
